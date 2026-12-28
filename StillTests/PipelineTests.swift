@@ -144,7 +144,8 @@ final class PipelineTests: XCTestCase {
         let url = folder.appending(path: "out.mp4")
         try await Exporter.write(Film.make([s], clips: [clip.name: clip]), to: url) { _ in }
         let last = try await XCTUnwrapAsync(frames(of: url).last)
-        let still = try await XCTUnwrap(Renderer.still(s, capture: clip.image(at: s.end), withPrint: true))
+        let capture = try await clip.image(at: s.end)
+        let still = try XCTUnwrap(Renderer.still(s, capture: capture, withPrint: true))
         XCTAssertLessThan(last.difference(Pixels(still)), 6)
     }
 
