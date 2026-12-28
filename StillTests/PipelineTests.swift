@@ -14,11 +14,15 @@ final class PipelineTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
     /// 프레임마다 흰 막대가 오른쪽으로 움직이는 영상. rotated면 iPhone 세로 촬영처럼 눕혀 저장하고 회전값을 붙인다.
-    private func movie(_ name: String, frames: Int = 60, upright: CGSize, rotated: Bool) async throws -> URL {
+    private func movie(_ name: String, frames: Int = 60, upright: CGSize, rotated: Bool, tagged: Bool = true) async throws -> URL {
         let url = folder.appending(path: name)
         let raw = rotated ? CGSize(width: upright.height, height: upright.width) : upright
         let w = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: raw.width, AVVideoHeightKey: raw.height])
+        var settings: [String: Any] = [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: raw.width, AVVideoHeightKey: raw.height]
+        if tagged {
+            settings[AVVideoColorPropertiesKey] = [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]
+        }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         if rotated { input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: upright.width, ty: 0) }
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: raw.width, kCVPixelBufferHeightKey as String: raw.height])
@@ -138,15 +142,21 @@ final class PipelineTests: XCTestCase {
     }
 
     /// 저장한 멈춘 장면과 편집 화면의 정지 미리보기가 같은 그림인지
-    func testPreviewMatchesExport() async throws {
-        let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
+    func testPreviewMatchesExport() async throws { try await compare(tagged: true) }
+    func testPreviewMatchesExportWithoutColorTags() async throws { try await compare(tagged: false) }
+
+    private func compare(tagged: Bool) async throws {
+        let clip = try await Clip(url: movie("a.mov", frames: 24, upright: CGSize(width: 720, height: 960), rotated: true, tagged: tagged))
         var s = Shot(clip: clip.name, frames: clip.frames); s.hold = 15
-        let url = folder.appending(path: "out.mp4")
-        try await Exporter.write(Film.make([s], clips: [clip.name: clip]), to: url) { _ in }
+        let url = folder.appending(path: "out.mp4"), small = CGSize(width: 540, height: 960)
+        let film = try await Film.make([s], clips: [clip.name: clip], size: small)
+        try await Exporter.write(film, to: url) { _ in }
         let last = try await XCTUnwrapAsync(frames(of: url).last)
         let capture = try await clip.image(at: s.end)
-        let still = try XCTUnwrap(Renderer.still(s, capture: capture, withPrint: true))
-        XCTAssertLessThan(last.difference(Pixels(still)), 6)
+        let still = Pixels(try XCTUnwrap(Renderer.still(s, capture: capture, withPrint: true)))
+        for (x, y) in [(0.05, 0.05), (0.05, 0.95), (0.4, 0.3), (0.4, 0.55)] { print("DIAG tagged=\(tagged) \(x),\(y) 저장", last.at(x, y), "미리보기", still.at(x, y)) }
+        print("DIAG 원본 색 공간", capture.colorSpace?.name ?? "없음" as CFString, "차이", last.difference(still))
+        XCTAssertLessThan(last.difference(still), 4)
     }
 
     func testCancelLeavesNoFile() async throws {
