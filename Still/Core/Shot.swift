@@ -45,8 +45,8 @@ public enum Corner: CaseIterable, Sendable {
 /// 배경은 start부터 end까지 재생되고, end에서 멈추며, 멈춘 그 프레임이 사진이 된다.
 public struct Shot: Codable, Equatable, Identifiable, Sendable {
     public static let shortest = 15
-    /// 사진이 뜬 채 멈춰 있는 시간. 0.3초로 고정한다.
-    public static let hold = 9
+    /// 사진이 뜬 채 멈춰 있는 시간. 1초로 고정한다.
+    public static let hold = 30
     /// 사진은 배경보다 살짝 작게 보여 한 장이 얹힌 느낌을 낸다.
     static let shrink = 0.92
     private static let k = 9.0 / 16

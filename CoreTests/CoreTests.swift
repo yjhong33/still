@@ -4,10 +4,10 @@ import XCTest
 final class CoreTests: XCTestCase {
     func shot(_ n: Int = 75) -> Shot { Shot(clip: "a.mov", frames: n) }
 
-    func testStopsAtEndAndHoldsForPointThreeSeconds() {
+    func testStopsAtEndAndHoldsForOneSecond() {
         var s = shot()
-        XCTAssertEqual(s.end, 74); XCTAssertEqual(s.playing, 75); XCTAssertEqual(s.total, 84)
-        s.setEnd(37); XCTAssertEqual(s.playing, 38); XCTAssertEqual(s.total - s.playing, 9)
+        XCTAssertEqual(s.end, 74); XCTAssertEqual(s.playing, 75); XCTAssertEqual(s.total, 105)
+        s.setEnd(37); XCTAssertEqual(s.playing, 38); XCTAssertEqual(s.total - s.playing, 30)
     }
 
     func testRangeLimits() {
@@ -138,18 +138,18 @@ final class CoreTests: XCTestCase {
           "region":{"cx":0.84,"cy":0.4,"w":0.6,"ratio":"4:5"},"placement":{"scale":0.92,"dx":0,"dy":0,"settle":false},"tone":"deep","border":"contact"}]
         """
         let s = try JSONDecoder().decode([Shot].self, from: Data(old.utf8))[0]
-        XCTAssertEqual(s.start, 3); XCTAssertEqual(s.end, 60); XCTAssertEqual(s.total, 67)
+        XCTAssertEqual(s.start, 3); XCTAssertEqual(s.end, 60); XCTAssertEqual(s.total, 88)
         XCTAssertEqual(s.framing.x, 0.2); XCTAssertEqual(s.focus.ratio, .fourFive); XCTAssertEqual(s.focus.w, 0.6)
         XCTAssertEqual(s.focus.cx, 0.7, accuracy: 1e-9); XCTAssertEqual(s.tone, .deep); XCTAssertEqual(s.border, .contact)
     }
 
     func testTimeline() {
         let a = shot(), b = shot(60)
-        XCTAssertEqual(Timeline.total([a, b]), 153)
-        XCTAssertEqual(Timeline.start(of: 1, in: [a, b]), 84)
-        XCTAssertTrue(Timeline.locate(83, in: [a, b]) == (0, 83))
-        XCTAssertTrue(Timeline.locate(84, in: [a, b]) == (1, 0))
-        XCTAssertTrue(Timeline.locate(9999, in: [a, b]) == (1, 68))
+        XCTAssertEqual(Timeline.total([a, b]), 195)
+        XCTAssertEqual(Timeline.start(of: 1, in: [a, b]), 105)
+        XCTAssertTrue(Timeline.locate(104, in: [a, b]) == (0, 104))
+        XCTAssertTrue(Timeline.locate(105, in: [a, b]) == (1, 0))
+        XCTAssertTrue(Timeline.locate(9999, in: [a, b]) == (1, 89))
     }
 
     func testToneCurveLiftsDarkScenes() {

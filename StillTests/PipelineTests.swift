@@ -112,11 +112,11 @@ final class PipelineTests: XCTestCase {
 
         let f = try await frames(of: url)
         XCTAssertEqual(f.count, Timeline.total([s, t]))
-        XCTAssertEqual(f.count, 58)
+        XCTAssertEqual(f.count, 100)
         for i in stride(from: 1, to: 17, by: 3) { XCTAssertGreaterThan(f[i].difference(f[i + 3]), 0.5, "움직이는 구간 \(i)") }
-        for i in 21..<29 { XCTAssertLessThan(f[20].difference(f[i]), 0.8, "멈춘 구간 \(i)") }
+        for i in 21..<50 { XCTAssertLessThan(f[20].difference(f[i]), 0.8, "멈춘 구간 \(i)") }
         XCTAssertGreaterThan(f[19].difference(f[20]), 1, "사진이 떠야 한다")
-        for i in 50..<58 { XCTAssertLessThan(f[49].difference(f[i]), 0.8, "둘째 장면의 멈춘 구간 \(i)") }
+        for i in 71..<100 { XCTAssertLessThan(f[70].difference(f[i]), 0.8, "둘째 장면의 멈춘 구간 \(i)") }
         // 위는 붉고 아래는 푸르다: 회전과 위아래가 맞다
         XCTAssertGreaterThan(f[2].at(0.05, 0.1).r, f[2].at(0.05, 0.1).b + 60)
         XCTAssertGreaterThan(f[2].at(0.05, 0.9).b, f[2].at(0.05, 0.9).r + 60)
