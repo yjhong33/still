@@ -27,9 +27,8 @@ struct OrderRow<Thumb: View>: View {
 
     var body: some View {
         GeometryReader { g in
-            let n = Double(max(ids.count, 1)), scrolls = n > 6 && n * (48 + gap) - gap > g.size.width
-            // 넘칠 때는 일곱째가 살짝 걸쳐 보여 더 있다는 것을 알린다.
-            let width = max(min(48, scrolls ? (g.size.width - gap * 6) / 6.4 : (g.size.width - gap * (n - 1)) / n), 1)
+            let scrolls: Bool = overflows(g.size.width)
+            let width: Double = thumbWidth(g.size.width)
             ScrollViewReader { reader in
                 ScrollView(.horizontal, showsIndicators: false) {
                     cards(width, scrolls: scrolls).padding(edge)
@@ -37,61 +36,92 @@ struct OrderRow<Thumb: View>: View {
                 .scrollDisabled(!scrolls)
                 .padding(-edge) // 고른 표시와 들어 올린 사진이 잘리지 않을 자리
                 .onAppear { if let selected { reader.scrollTo(selected) } }
-                .onChange(of: selected) { _, now in if let now, grab == nil { withAnimation(calm ? nil : Theme.ease) { reader.scrollTo(now) } } }
-                .onChange(of: ids.count) { old, now in if now > old, selected == nil { withAnimation(calm ? nil : Theme.ease) { reader.scrollTo(now - 1) } } }
+                .onChange(of: selected) { _, now in if let now, grab == nil { show(now, reader) } }
+                .onChange(of: ids.count) { old, now in if now > old, selected == nil { show(now - 1, reader) } }
             }
         }
-        .frame(maxWidth: max(Double(ids.count) * (48 + gap) - gap, 0), alignment: .leading)
+        .frame(maxWidth: full, alignment: .leading)
         .frame(height: height)
         .sensoryFeedback(trigger: ids) { old, new in old.count == new.count ? .selection : nil }
         .sensoryFeedback(trigger: grab?.id) { _, now in now == nil ? nil : .impact(weight: .light) }
     }
 
+    private func show(_ i: Int, _ reader: ScrollViewProxy) { withAnimation(calm ? nil : Theme.ease) { reader.scrollTo(i) } }
+
+    private var full: Double { max(Double(ids.count) * (48 + gap) - gap, 0) }
+    private func overflows(_ space: Double) -> Bool { ids.count > 6 && full > space }
+
+    /// 넘칠 때는 일곱째가 살짝 걸쳐 보여 더 있다는 것을 알린다.
+    private func thumbWidth(_ space: Double) -> Double {
+        let n = Double(max(ids.count, 1))
+        let fit = overflows(space) ? (space - gap * 6) / 6.4 : (space - gap * (n - 1)) / n
+        return max(min(48, fit), 1)
+    }
+
     private func cards(_ width: Double, scrolls: Bool) -> some View {
-        let slot = width + gap
         // 자리를 잡아 두는 빈 칸. 그 위에서 장면이 움직인다.
-        return HStack(spacing: gap) { ForEach(ids.indices, id: \.self) { Color.clear.frame(width: width, height: height).id($0) } }
-            .overlay(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    ForEach(Array(ids.enumerated()), id: \.element) { i, id in
-                        let lifted = grab?.id == id
-                        card(i, width: width)
-                            .scaleEffect(lifted ? 1.08 : 1)
-                            .offset(x: lifted ? grab?.x ?? 0 : Double(i) * slot)
-                            .animation(lifted || calm ? nil : Theme.ease, value: i)
-                            .zIndex(lifted ? 1 : 0)
-                            .accessibilityElement()
-                            .accessibilityLabel(tr("{0}번째 장면", i + 1))
-                            .accessibilityAddTraits(i == selected ? .isSelected : [])
-                            .accessibilityAction { pick?(i) }
-                            .accessibilityActions {
-                                if i > 0 { Button(tr("{0}번째를 앞으로", i + 1)) { move(i, i - 1); done() } }
-                                if i < ids.count - 1 { Button(tr("{0}번째를 뒤로", i + 1)) { move(i, i + 1); done() } }
-                            }
-                    }
-                }
+        HStack(spacing: gap) {
+            ForEach(ids.indices, id: \.self) { i in Color.clear.frame(width: width, height: height).id(i) }
+        }
+        .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(ids.enumerated()), id: \.element) { i, id in placed(i, id, width) }
             }
-            .overlay {
-                RowTouch(dragsAtOnce: !scrolls, onTap: { pick?(index($0, slot)) }, onGrab: { x in
-                    guard !ids.isEmpty else { return }
-                    let i = index(x, slot)
-                    grab = Grab(id: ids[i], inset: x - Double(i) * slot, x: Double(i) * slot)
-                    if selected != i { pick?(i) }
-                }, onDrag: { x in
-                    guard let held = grab, let now = ids.firstIndex(of: held.id) else { return }
-                    let left = min(max(x - held.inset, 0), Double(ids.count - 1) * slot)
-                    grab?.x = left
-                    let to = index(left + width / 2, slot)
-                    if to != now { move(now, to) }
-                }, onDrop: {
-                    guard grab != nil else { return }
-                    withAnimation(calm ? nil : Theme.ease) { grab = nil }
-                    done()
-                })
+        }
+        .overlay {
+            RowTouch(dragsAtOnce: !scrolls, onTap: { x in pick?(index(x, width)) }, onGrab: { x in lift(x, width) },
+                     onDrag: { x in carry(x, width) }, onDrop: drop)
+        }
+    }
+
+    private func placed(_ i: Int, _ id: String, _ width: Double) -> some View {
+        let lifted: Bool = grab?.id == id
+        let home: Double = Double(i) * (width + gap)
+        let x: Double = lifted ? (grab?.x ?? home) : home
+        let motion: Animation? = lifted || calm ? nil : Theme.ease
+        return card(i, width: width)
+            .scaleEffect(lifted ? 1.08 : 1)
+            .offset(x: x)
+            .animation(motion, value: i)
+            .zIndex(lifted ? 1 : 0)
+            .accessibilityElement()
+            .accessibilityLabel(tr("{0}번째 장면", i + 1))
+            .accessibilityAddTraits(i == selected ? .isSelected : [])
+            .accessibilityAction { pick?(i) }
+            .accessibilityActions {
+                if i > 0 { Button(tr("{0}번째를 앞으로", i + 1)) { move(i, i - 1); done() } }
+                if i < ids.count - 1 { Button(tr("{0}번째를 뒤로", i + 1)) { move(i, i + 1); done() } }
             }
     }
 
-    private func index(_ x: Double, _ slot: Double) -> Int { min(max(Int((x / slot).rounded(.down)), 0), max(ids.count - 1, 0)) }
+    // MARK: 손가락
+
+    private func lift(_ x: Double, _ width: Double) {
+        guard !ids.isEmpty else { return }
+        let i = index(x, width), home = Double(i) * (width + gap)
+        grab = Grab(id: ids[i], inset: x - home, x: home)
+        if selected != i { pick?(i) }
+    }
+
+    private func carry(_ x: Double, _ width: Double) {
+        guard let held = grab, let now = ids.firstIndex(of: held.id) else { return }
+        let last = Double(ids.count - 1) * (width + gap)
+        let left = min(max(x - held.inset, 0), last)
+        grab?.x = left
+        let to = index(left + width / 2, width)
+        if to != now { move(now, to) }
+    }
+
+    private func drop() {
+        guard grab != nil else { return }
+        withAnimation(calm ? nil : Theme.ease) { grab = nil }
+        done()
+    }
+
+    private func index(_ x: Double, _ width: Double) -> Int {
+        let i = Int((x / (width + gap)).rounded(.down))
+        return min(max(i, 0), max(ids.count - 1, 0))
+    }
 
     private func card(_ i: Int, width: Double) -> some View {
         Color.clear.frame(width: width, height: height)
