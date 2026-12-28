@@ -28,7 +28,7 @@ public struct Framing: Codable, Equatable, Sendable {
 /// 멈출 때 뜨는 사진. 사각형의 자리와 크기, 그 안의 확대다.
 public struct Focus: Codable, Equatable, Sendable {
     public static let widthRange = 0.24...0.96
-    public static let zoomRange = 1.0...4.0
+    public static let maxZoom = 4.0
     public var cx = 0.5, cy = 0.4, w = 0.66
     public var ratio = Ratio.square
     public var zoom = 1.0
@@ -116,11 +116,26 @@ public struct Shot: Codable, Equatable, Identifiable, Sendable {
         return CGRect(x: focus.cx - focus.w / 2, y: focus.cy - h / 2, width: focus.w, height: h)
     }
 
-    /// 사각형에 담기는 원래 화면의 범위. 확대할수록 좁아진다.
-    public var contentRect: CGRect {
-        let r = focusRect, scale = max(Shot.shrink * focus.zoom, r.width, r.height)
+    /// 화면을 1로 본 원본 전체의 자리. 화면 밖으로 잘린 곳까지 포함한다.
+    private func sourceRect(_ source: CGSize) -> CGRect {
+        let r = coverRect(source: source, canvas: CGSize(width: Shot.k, height: 1), framing: framing)
+        return CGRect(x: r.minX / Shot.k, y: r.minY, width: r.width / Shot.k, height: r.height)
+    }
+
+    /// 사진을 확대·축소할 수 있는 범위. 축소는 사각형이 원본으로 꽉 차는 데까지다.
+    public func focusZoomRange(source: CGSize) -> ClosedRange<Double> {
+        let r = focusRect, s = sourceRect(source)
+        return max(r.width / s.width, r.height / s.height) / Shot.shrink...Focus.maxZoom
+    }
+
+    /// 실제로 쓰는 배율. 사각형을 키워 원본이 모자라면 그만큼 확대된다.
+    public func focusZoom(source: CGSize) -> Double { max(focus.zoom, focusZoomRange(source: source).lowerBound) }
+
+    /// 사각형에 담기는 범위. 축소하면 화면 밖으로 잘린 원본까지 담는다.
+    public func contentRect(source: CGSize) -> CGRect {
+        let r = focusRect, s = sourceRect(source), scale = Shot.shrink * focusZoom(source: source)
         let w = r.width / scale, h = r.height / scale
-        return CGRect(x: min(max(r.midX - w / 2, 0), 1 - w), y: min(max(r.midY - h / 2, 0), 1 - h), width: w, height: h)
+        return CGRect(x: max(min(r.midX - w / 2, s.maxX - w), s.minX), y: max(min(r.midY - h / 2, s.maxY - h), s.minY), width: w, height: h)
     }
 
     public mutating func moveFocus(toX x: Double, y: Double) {
@@ -137,7 +152,10 @@ public struct Shot: Codable, Equatable, Identifiable, Sendable {
 
     public mutating func setRatio(_ r: Ratio) { focus.ratio = r; moveFocus(toX: focus.cx, y: focus.cy) }
 
-    public mutating func zoomFocus(to zoom: Double) { focus.zoom = min(max(zoom, Focus.zoomRange.lowerBound), Focus.zoomRange.upperBound) }
+    public mutating func zoomFocus(to zoom: Double, source: CGSize) {
+        let range = focusZoomRange(source: source)
+        focus.zoom = min(max(zoom, range.lowerBound), range.upperBound)
+    }
 
     /// 모서리를 끈다. 맞은편 모서리는 움직이지 않는다.
     public mutating func dragCorner(_ c: Corner, x dx: Double, y dy: Double) {

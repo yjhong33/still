@@ -32,8 +32,11 @@ struct ToolPanel: View {
             row(tr("모양")) { Segments(label: tr("모양"), options: Ratio.allCases.map { ($0, $0.rawValue) }, value: model.shot.focus.ratio) { model.shot.setRatio($0); model.commit() } }
             ValueSlider(label: tr("크기"), value: Binding { model.shot.focus.w * 100 } set: { model.shot.setFocusWidth($0 / 100) },
                         range: 24...96, text: "\(Int((model.shot.focus.w * 100).rounded()))%") { model.commit() }
-            ValueSlider(label: tr("확대"), value: Binding { model.shot.focus.zoom * 100 } set: { model.shot.zoomFocus(to: $0 / 100) },
-                        range: 100...400, text: "\(Int((model.shot.focus.zoom * 100).rounded()))%") { model.commit() }
+            if let source = model.clips[model.shot.clip]?.size {
+                let zoom = model.shot.focusZoom(source: source) * 100
+                ValueSlider(label: tr("배율"), value: Binding { zoom } set: { model.shot.zoomFocus(to: $0 / 100, source: source) },
+                            range: model.shot.focusZoomRange(source: source).lowerBound * 100...400, text: "\(Int(zoom.rounded()))%") { model.commit() }
+            }
             nudge { x, y in model.shot.moveFocus(toX: model.shot.focus.cx + x, y: model.shot.focus.cy + y) }
         }
     }

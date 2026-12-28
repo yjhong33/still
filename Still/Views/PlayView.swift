@@ -14,10 +14,6 @@ struct PlayView: View {
         let now = Timeline.locate(player.frame, in: model.shots)
         ZStack {
             Color.black.ignoresSafeArea()
-            PlayerLayerView(player: player.player).aspectRatio(9 / 16, contentMode: .fit)
-                .overlay { if film == nil && !failed { ProgressView().tint(Theme.ink) } }
-                .onTapGesture { player.toggle() }
-                .accessibilityElement().accessibilityLabel(tr("전체 이어보기")).accessibilityAddTraits(.isButton).accessibilityAction { player.toggle() }
             VStack(spacing: 0) {
                 HStack(spacing: 4) {
                     ForEach(Array(model.shots.enumerated()), id: \.element.id) { i, s in
@@ -41,8 +37,14 @@ struct PlayView: View {
                     IconButton(player.isPlaying ? "pause" : "play", player.isPlaying ? tr("멈춤") : tr("재생")) { player.toggle() }
                 }
                 .padding(.horizontal, 4)
-                .background(LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).padding(.top, -90).ignoresSafeArea())
-                Spacer()
+                // 저장될 화면 전체를 가리지 않고 보여 준다.
+                PlayerLayerView(player: player.player).aspectRatio(9 / 16, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay { if film == nil && !failed { ProgressView().tint(Theme.ink) } }
+                    .onTapGesture { player.toggle() }
+                    .accessibilityElement().accessibilityLabel(tr("전체 이어보기")).accessibilityAddTraits(.isButton).accessibilityAction { player.toggle() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.vertical, 8)
                 if failed {
                     Text(tr("이어 붙이지 못했어요")).font(.headline).padding(.bottom, 12)
                     Button(tr("다시 해보기")) { Task { await build() } }.buttonStyle(MainButton()).padding(.horizontal, 16)
@@ -52,7 +54,6 @@ struct PlayView: View {
                         Button(tr("공유하기")) { player.pause(); saving = .share }.buttonStyle(QuietButton(color: Theme.ink)).disabled(film == nil)
                     }
                     .padding(.horizontal, 16)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .center).padding(.top, -40).ignoresSafeArea())
                 }
             }
             if let saving, let film { SaveSheet(film: film, goal: saving) { self.saving = nil } }

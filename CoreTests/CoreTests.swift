@@ -26,8 +26,31 @@ final class CoreTests: XCTestCase {
             let f = s.focusRect
             XCTAssertEqual(f.width, w, accuracy: 1e-9)
             XCTAssertEqual(f.width * 9 / (f.height * 16), r.value, accuracy: 1e-9)
-            inside(f); inside(s.contentRect)
+            inside(f)
+            for src in sources { for z in [0, 1, 3.0] { s.zoomFocus(to: z, source: src); covered(s, src) } }
         } } } }
+    }
+
+    /// 사진에 담기는 곳은 언제나 원본 안이고, 사각형과 비율이 같다.
+    func covered(_ s: Shot, _ src: CGSize, line: UInt = #line) {
+        let one = CGSize(width: 0.5625, height: 1), r = coverRect(source: src, canvas: one, framing: s.framing), c = s.contentRect(source: src), f = s.focusRect
+        XCTAssertGreaterThanOrEqual(c.minX * 0.5625, r.minX - 1e-9, line: line); XCTAssertLessThanOrEqual(c.maxX * 0.5625, r.maxX + 1e-9, line: line)
+        XCTAssertGreaterThanOrEqual(c.minY, r.minY - 1e-9, line: line); XCTAssertLessThanOrEqual(c.maxY, r.maxY + 1e-9, line: line)
+        XCTAssertEqual(c.width / c.height, f.width / f.height, accuracy: 1e-9, line: line)
+    }
+
+    /// 축소하면 화면 밖으로 잘린 옆까지 담고, 사각형을 키워도 빈 곳이 없다.
+    func testFocusZoomsOutToWholeSource() {
+        let src = sources[0]
+        var s = shot(); s.setFocusWidth(0.5); s.moveFocus(toX: 0.5, y: 0.5)
+        s.zoomFocus(to: 0, source: src)
+        XCTAssertEqual(s.contentRect(source: src).width, 4.0 / 3, accuracy: 1e-9)
+        XCTAssertLessThan(s.focusZoom(source: src), 0.5)
+        s.setFocusWidth(0.96); covered(s, src)
+        XCTAssertGreaterThan(s.focusZoom(source: src), s.focus.zoom)
+        let before = s.contentRect(source: src)
+        s.zoomFocus(to: s.focusZoom(source: src), source: src)
+        XCTAssertEqual(s.contentRect(source: src), before, "두 손가락을 대는 순간 튀지 않는다")
     }
 
     func inside(_ r: CGRect, line: UInt = #line) {
@@ -68,12 +91,13 @@ final class CoreTests: XCTestCase {
     }
 
     func testFocusZoomNarrowsAroundCenter() {
+        let src = sources[0]
         var s = shot(); s.setFocusWidth(0.5); s.moveFocus(toX: 0.5, y: 0.5)
-        XCTAssertEqual(s.contentRect.width, 0.5 / 0.92, accuracy: 1e-9)
-        s.zoomFocus(to: 2)
-        XCTAssertEqual(s.contentRect.width, 0.5 / 1.84, accuracy: 1e-9)
-        XCTAssertEqual(s.contentRect.midX, 0.5, accuracy: 1e-9); XCTAssertEqual(s.contentRect.midY, 0.5, accuracy: 1e-9)
-        s.zoomFocus(to: 99); XCTAssertEqual(s.focus.zoom, 4); s.zoomFocus(to: 0); XCTAssertEqual(s.focus.zoom, 1)
+        XCTAssertEqual(s.contentRect(source: src).width, 0.5 / 0.92, accuracy: 1e-9)
+        s.zoomFocus(to: 2, source: src)
+        XCTAssertEqual(s.contentRect(source: src).width, 0.5 / 1.84, accuracy: 1e-9)
+        XCTAssertEqual(s.contentRect(source: src).midX, 0.5, accuracy: 1e-9); XCTAssertEqual(s.contentRect(source: src).midY, 0.5, accuracy: 1e-9)
+        s.zoomFocus(to: 99, source: src); XCTAssertEqual(s.focus.zoom, 4)
     }
 
     let sources = [CGSize(width: 1440, height: 1920), CGSize(width: 1920, height: 1080), CGSize(width: 900, height: 2000), CGSize(width: 1080, height: 1920)]
@@ -243,7 +267,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testProjectRoundTrip() throws {
-        var s = shot(); s.setEnd(40); s.tone = .faded; s.setRatio(.fourFive); s.zoomFocus(to: 2); s.framing.x = 0.2; s.framing.zoom = 1.5
+        var s = shot(); s.setEnd(40); s.tone = .faded; s.setRatio(.fourFive); s.zoomFocus(to: 2, source: sources[0]); s.framing.x = 0.2; s.framing.zoom = 1.5
         XCTAssertEqual(try JSONDecoder().decode([Shot].self, from: JSONEncoder().encode([s])), [s])
     }
 }

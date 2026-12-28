@@ -61,7 +61,7 @@ struct SettingsView: View {
                     line
                     row(tr("출처와 라이선스"), "doc.text") { page = .licenses }
                     line
-                    row(tr("문의하기"), "bubble.left", value: "GitHub") { openURL(PrivacyPolicy.contact) }
+                    row(tr("문의하기"), "envelope", value: PrivacyPolicy.email, action: write)
                 }
             }
             VStack(spacing: 4) {
@@ -72,9 +72,18 @@ struct SettingsView: View {
         }
     }
 
+    /// 메일 앱이 없으면 주소를 복사해 둔다.
+    private func write() {
+        openURL(PrivacyPolicy.contact) { opened in
+            guard !opened else { return }
+            UIPasteboard.general.string = PrivacyPolicy.email
+            model.say(tr("이메일 주소를 복사했어요"))
+        }
+    }
+
     private var licenses: some View {
         VStack(alignment: .leading, spacing: 24) {
-            DemoCredit()
+            Text(tr("예시 카툰은 Still을 위해 직접 그렸어요. 다른 사람의 그림, 사진, 영상은 쓰지 않았고 실제 인물도 아니에요."))
             VStack(alignment: .leading, spacing: 12) {
                 Text(tr("앱")).font(.headline)
                 Text(tr("Still은 외부 라이브러리 없이 Apple의 기본 기능만으로 만들었어요.")).font(.subheadline)
@@ -106,7 +115,7 @@ struct SettingsView: View {
                 Image(systemName: icon).frame(width: 24).accessibilityHidden(true)
                 Text(name)
                 Spacer(minLength: 8)
-                Text(value).font(.subheadline).foregroundStyle(Theme.soft)
+                Text(value).font(.subheadline).foregroundStyle(Theme.soft).lineLimit(1).minimumScaleFactor(0.7)
                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.soft).accessibilityHidden(true)
             }
             .padding(.horizontal, 16).frame(minHeight: 52).contentShape(.rect)
@@ -116,7 +125,8 @@ struct SettingsView: View {
 }
 
 struct PrivacyPolicy: View {
-    static let contact = URL(string: "https://github.com/yjhong33/still/issues")!
+    static let email = "yongju5138@gmail.com"
+    static let contact = URL(string: "mailto:\(email)?subject=Still")!
 
     private var items: [(String, String)] {
         [(tr("한 줄 요약"), tr("Still은 사진과 영상을 서버로 보내지 않아요. 계정도 없고, 개인정보를 수집하거나 추적하지 않아요.")),
@@ -137,7 +147,7 @@ struct PrivacyPolicy: View {
                     Text(text).font(.subheadline)
                 }
             }
-            Link(tr("GitHub에 공개 글로 문의하기"), destination: PrivacyPolicy.contact).font(.subheadline).frame(minHeight: 48)
+            Link(tr("문의: {0}", PrivacyPolicy.email), destination: PrivacyPolicy.contact).font(.subheadline).frame(minHeight: 48)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

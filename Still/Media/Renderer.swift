@@ -11,6 +11,11 @@ enum Renderer {
 
     /// 똑바로 세운 원본을 화면에 꽉 채운다.
     static func background(_ image: CIImage, framing: Framing, size: CGSize) -> CIImage {
+        placed(image, framing: framing, size: size).cropped(to: CGRect(origin: .zero, size: size))
+    }
+
+    /// 화면 밖으로 잘릴 곳까지 남긴 원본. 가장자리는 이어 칠해 빈 틈이 비치지 않는다.
+    private static func placed(_ image: CIImage, framing: Framing, size: CGSize) -> CIImage {
         let e = image.extent
         let r = coverRect(source: e.size, canvas: size, framing: framing)
         let k = r.width / e.width
@@ -19,7 +24,6 @@ enum Renderer {
             .transformed(by: CGAffineTransform(scaleX: k, y: k), highQualityDownsample: true)
             .transformed(by: CGAffineTransform(translationX: r.minX, y: size.height - r.maxY))
             .clampedToExtent()
-            .cropped(to: CGRect(origin: .zero, size: size))
     }
 
     /// 영상 버퍼는 눕혀 저장되므로 트랙의 회전값으로 세운다. 회전값은 위가 원점이라 위아래를 뒤집어 적용한다.
@@ -38,7 +42,7 @@ enum Renderer {
 
     /// 멈춘 프레임에서 담을 곳만 한 번 흑백으로 인화한다.
     static func photo(_ shot: Shot, capture: CGImage) -> CGImage? {
-        let g = shot.contentRect, f = shot.framing
+        let g = shot.contentRect(source: CGSize(width: capture.width, height: capture.height)), f = shot.framing
         let key = "\(shot.clip) \(shot.end) \(f.x) \(f.y) \(f.zoom) \(g) \(shot.focus.w) \(shot.tone.rawValue) \(capture.width)" as NSString
         if let done = photos.object(forKey: key) { return done }
 
@@ -47,7 +51,7 @@ enum Renderer {
         let rect = CGRect(x: g.minX * size.width, y: (1 - g.maxY) * size.height,
                           width: g.width * size.width, height: g.height * size.height).integral
         let gray = CIFilter.colorMatrix()
-        gray.inputImage = background(CIImage(cgImage: capture), framing: shot.framing, size: size).cropped(to: rect)
+        gray.inputImage = placed(CIImage(cgImage: capture), framing: shot.framing, size: size).cropped(to: rect)
         let luma = CIVector(x: 0.30, y: 0.59, z: 0.11, w: 0)
         gray.rVector = luma
         gray.gVector = luma

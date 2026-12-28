@@ -155,7 +155,7 @@ private struct Preview: View {
         if peek != nil { return peek == shot.end ? tr("여기서 멈추고 사진이 돼요") : tr("여기부터") }
         return switch model.tool {
         case .edit: knowsEdit ? nil : tr("끌어서 이동, 벌려서 확대")
-        case .focus: knowsFocus ? nil : tr("모서리로 크기, 벌려서 확대")
+        case .focus: knowsFocus ? nil : tr("모서리로 크기, 두 손가락으로 확대·축소")
         default: nil
         }
     }
@@ -183,14 +183,14 @@ private struct Preview: View {
     private func move(_ m: TouchPad.Move, in size: CGSize) {
         guard var s = origin else { return }
         let x = m.x / size.width, y = m.y / size.height
+        guard let raw = model.clips[s.clip]?.size else { return }
         if model.tool == .edit {
-            guard let raw = model.clips[s.clip]?.size else { return }
             s.zoomScene(to: s.framing.zoom * m.scale, source: raw)
             s.moveScene(x: x, y: y, source: raw)
         } else {
             if m.pinched { corner = nil }
             if let corner { s.dragCorner(corner, x: x, y: y) } else {
-                s.zoomFocus(to: s.focus.zoom * m.scale)
+                if m.pinched { s.zoomFocus(to: s.focusZoom(source: raw) * m.scale, source: raw) }
                 s.moveFocus(toX: s.focus.cx + x, y: s.focus.cy + y)
             }
         }
@@ -213,8 +213,9 @@ private struct LiveScene: View {
     var body: some View {
         GeometryReader { g in
             let size = g.size
-            let r = coverRect(source: CGSize(width: image.width, height: image.height), canvas: size, framing: shot.framing)
-            let f = scaled(shot.focusRect, size), c = scaled(shot.contentRect, size), k = f.width / c.width
+            let raw = CGSize(width: image.width, height: image.height)
+            let r = coverRect(source: raw, canvas: size, framing: shot.framing)
+            let f = scaled(shot.focusRect, size), c = scaled(shot.contentRect(source: raw), size), k = f.width / c.width
             ZStack(alignment: .topLeading) {
                 picture(r)
                 if isFocusing { Color.black.opacity(0.55) }

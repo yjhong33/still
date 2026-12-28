@@ -41,7 +41,7 @@ Live Photo를 이어 붙이는 iPhone 앱입니다. 컬러 영상이 움직이�
 
 - [x] 실제 Live Photo를 골라 편집 화면까지 가져온다
 - [ ] 여러 장면이 고른 순서대로 이어진다
-- [ ] 포커스 사각형을 모서리로 키우고, 가운데로 옮기고, 벌려 확대할 때 매끄럽다
+- [ ] 포커스 사각형을 모서리로 키우고, 가운데로 옮기고, 두 손가락으로 확대·축소할 때 매끄럽다
 - [ ] iPhone에서 만든 앨범이 목록에 나온다
 - [ ] iCloud에만 있는 Live Photo를 받고, 받는 중 취소가 된다
 - [ ] 사진 앱에서 편집한 Live Photo, HDR로 찍은 Live Photo의 색이 자연스럽다
@@ -51,6 +51,8 @@ Live Photo를 이어 붙이는 iPhone 앱입니다. 컬러 영상이 움직이�
 - [ ] 10장면 저장 중 앱이 꺼지거나 심하게 뜨거워지지 않는다
 - [ ] VoiceOver와 큰 글자로 고르기부터 저장까지 할 수 있다
 
-## 예시 영상
+## 예시 카툰
 
-`Still/demo.mp4`는 Intel IoT DevKit [sample-videos](https://github.com/intel-iot-devkit/sample-videos)의 `driver-action-recognition.mp4`(CC BY 4.0)를 9:16으로 자르고 일부를 흑백으로 바꾼 것입니다. CC BY 4.0은 출처를 밝히면 상업적 이용과 재배포를 허용하지만, 영상에 나온 사람의 초상권은 허락 범위에 없습니다. App Store에 올리기 전에 직접 찍은 영상으로 바꾸는 것을 권합니다.
+`Still/demo.mp4`는 Still을 위해 새로 그린 카툰입니다. 다른 사람의 그림, 사진, 영상을 쓰지 않았고 실제 인물도 아닙니다. 그림은 모두 `docs/demo/cartoon.js`에 있고, `node docs/demo/make.js Still/demo.mp4`로 다시 만들 수 있습니다. 앱의 실제 화면이 아니라 연출을 설명하는 그림입니다.
+
+App Store 등록 내용은 [docs/APP_STORE.md](docs/APP_STORE.md), 개인정보 처리방침은 [PRIVACY.md](PRIVACY.md), 지원 안내는 [SUPPORT.md](SUPPORT.md)에 있습니다.

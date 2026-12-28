@@ -130,7 +130,7 @@ final class PipelineTests: XCTestCase {
     func testPrintLinesUpWithFrozenBackground() async throws {
         let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
         var s = Shot(clip: clip.name, frames: clip.frames)
-        s.setEnd(29); s.border = .none; s.zoomFocus(to: 1 / 0.92) // 배경과 같은 배율
+        s.setEnd(29); s.border = .none; s.zoomFocus(to: 1 / 0.92, source: clip.size) // 배경과 같은 배율
         let capture = try await clip.image(at: s.end)
         let image = try XCTUnwrap(Renderer.still(s, capture: capture, withPrint: true))
         let p = Pixels(image, width: 540, height: 960)
@@ -149,6 +149,28 @@ final class PipelineTests: XCTestCase {
         await attach(UIImage(cgImage: image), "aligned")
     }
 
+    /// 축소하면 화면 밖에 있던 원본의 양 끝이 사진에 들어온다.
+    func testZoomedOutPrintShowsWholeSource() async throws {
+        let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 960, height: 720), rotated: false))
+        var s = Shot(clip: clip.name, frames: clip.frames)
+        s.border = .none; s.zoomFocus(to: 0, source: clip.size)
+        let capture = try await clip.image(at: s.end), photo = try XCTUnwrap(Renderer.photo(s, capture: capture))
+        let c = s.contentRect(source: clip.size)
+        XCTAssertGreaterThan(c.width, 1)
+        XCTAssertEqual(Double(photo.width) / Double(photo.height), 1, accuracy: 0.02)
+        // 화면 밖 자리의 밝기가 원본의 같은 자리와 흐름이 같다: 가장자리 색이 늘어진 줄이면 모두 같아진다
+        let raw = Pixels(capture), p = Pixels(photo, width: photo.width, height: photo.height)
+        let r = coverRect(source: clip.size, canvas: CGSize(width: 0.5625, height: 1), framing: s.framing)
+        func luma(_ v: (r: Int, g: Int, b: Int)) -> Double { 0.3 * Double(v.r) + 0.59 * Double(v.g) + 0.11 * Double(v.b) }
+        for y in [0.1, 0.5, 0.9] {
+            let xs = (0..<200).map { (Double($0) + 0.5) / 200 }
+            let a = xs.map { luma(p.at($0, y)) }
+            let b = xs.map { luma(raw.at(((c.minX + $0 * c.width) * 0.5625 - r.minX) / r.width, (c.minY + y * c.height - r.minY) / r.height)) }
+            let brightA = xs[a.indices.max { a[$0] < a[$1] }!], brightB = xs[b.indices.max { b[$0] < b[$1] }!]
+            XCTAssertEqual(brightA, brightB, accuracy: 0.06, "가장 밝은 자리")
+        }
+    }
+
     /// 저장한 멈춘 장면과 편집 화면의 정지 미리보기가 같은 그림인지
     func testPreviewMatchesExport() async throws { try await compare(tagged: true) }
     func testPreviewMatchesExportWithoutColorTags() async throws { try await compare(tagged: false) }
@@ -156,7 +178,7 @@ final class PipelineTests: XCTestCase {
     private func compare(tagged: Bool) async throws {
         let clip = try await Clip(url: movie("a.mov", frames: 24, upright: CGSize(width: 720, height: 960), rotated: true, tagged: tagged))
         var s = Shot(clip: clip.name, frames: clip.frames)
-        s.zoomScene(to: 1.4, source: clip.size); s.moveScene(x: 0.05, y: 0.1, source: clip.size); s.zoomFocus(to: 1.5)
+        s.zoomScene(to: 1.4, source: clip.size); s.moveScene(x: 0.05, y: 0.1, source: clip.size); s.zoomFocus(to: 1.5, source: clip.size)
         let url = folder.appending(path: "out.mp4"), small = CGSize(width: 540, height: 960)
         let film = try await Film.make([s], clips: [clip.name: clip], size: small)
         try await Exporter.write(film, to: url) { _ in }
@@ -212,6 +234,7 @@ final class PipelineTests: XCTestCase {
     }
 
     func testAppHasBothLanguages() {
+        XCTAssertNotNil(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"), "App Store에 필요한 개인정보 신고")
         XCTAssertTrue(Set(Bundle.main.localizations).isSuperset(of: ["ko", "en"]), "\(Bundle.main.localizations)")
         for l in ["ko", "en"] { XCTAssertNotNil(Bundle.main.path(forResource: "InfoPlist", ofType: "strings", inDirectory: nil, forLocalization: l), l) }
     }
@@ -268,9 +291,11 @@ final class PipelineTests: XCTestCase {
         try await shoot("4-large-text", nil, .accessibility2)
         // 모서리까지 끌고 확대한 포커스와, 확대한 화면
         model.tool = .focus
-        model.shot.zoomFocus(to: 1.8); model.shot.moveFocus(toX: 1, y: 0)
+        model.shot.zoomFocus(to: 1.8, source: clip.size); model.shot.moveFocus(toX: 1, y: 0)
         try await shoot("6-focus-corner")
-        model.shot.zoomFocus(to: 1); model.shot.moveFocus(toX: 0.52, y: 0.32)
+        model.shot.zoomFocus(to: 0, source: clip.size)
+        try await shoot("6-focus-out")
+        model.shot.zoomFocus(to: 1, source: clip.size); model.shot.moveFocus(toX: 0.52, y: 0.32)
         model.shot.zoomScene(to: 1.6, source: clip.size)
         model.tool = .edit
         try await shoot("7-edit-zoomed")
@@ -278,6 +303,7 @@ final class PipelineTests: XCTestCase {
         try await shoot("8-preview-plays", wait: 8) { model.tool = .preview }
         model.screen = .play
         try await shoot("5-play", wait: 14)
+        try await shoot("5-play-small", CGSize(width: 375, height: 667), wait: 8)
         UserDefaults.standard.set("en", forKey: Language.key)
         model.screen = .home; try await shoot("9-en-home", CGSize(width: 375, height: 667), wait: 3)
         model.screen = .settings; try await shoot("9-en-settings", wait: 2)

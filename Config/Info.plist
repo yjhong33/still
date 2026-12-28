@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Still</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -17,7 +17,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>완성한 영상을 사진 앱에 저장하기 위해 필요해요.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>이어 붙일 Live Photo를 앨범별로 보여 드리기 위해 필요해요. 사진은 iPhone 밖으로 나가지 않아요.</string>
+	<string>이어 붙일 Live Photo를 앨범별로 보여 드리기 위해 필요해요. Still은 사진을 서버로 보내지 않아요.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
