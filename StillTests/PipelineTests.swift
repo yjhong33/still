@@ -224,11 +224,12 @@ final class PipelineTests: XCTestCase {
             print("DIAG 정지 미리보기 \(i): 프레임", t1.timeIntervalSince(t0), "그리기", Date().timeIntervalSince(t1))
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        func shoot(_ name: String, _ size: CGSize? = nil, _ type: DynamicTypeSize = .large, wait: Double = 5) async throws {
+        func shoot(_ name: String, _ size: CGSize? = nil, _ type: DynamicTypeSize = .large, wait: Double = 5, then: (() -> Void)? = nil) async throws {
             let w = UIWindow(windowScene: scene)
             if let size { w.frame = CGRect(origin: .zero, size: size) }
             w.rootViewController = UIHostingController(rootView: RootView().environment(model).dynamicTypeSize(type))
             w.makeKeyAndVisible()
+            if let then { try await Task.sleep(for: .seconds(2)); then() }
             try await Task.sleep(for: .seconds(wait))
             attach(UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }, name)
             w.isHidden = true
@@ -243,9 +244,12 @@ final class PipelineTests: XCTestCase {
         model.tool = .focus
         model.shot.zoomFocus(to: 1.8); model.shot.moveFocus(toX: 1, y: 0)
         try await shoot("6-focus-corner")
-        model.shot.zoomScene(to: 1.6, source: clip.size); model.shot.moveFocus(toX: 0.5, y: 0.4)
+        model.shot.zoomFocus(to: 1); model.shot.moveFocus(toX: 0.52, y: 0.32)
+        model.shot.zoomScene(to: 1.6, source: clip.size)
         model.tool = .edit
         try await shoot("7-edit-zoomed")
+        // 탭을 누르면 바로 재생되는지
+        try await shoot("8-preview-plays", wait: 8) { model.tool = .preview }
         model.screen = .play
         try await shoot("5-play", wait: 14)
     }

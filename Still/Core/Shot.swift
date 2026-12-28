@@ -85,6 +85,7 @@ public struct Shot: Codable, Equatable, Identifiable, Sendable {
         let new = coverRect(source: source, canvas: one, framing: framing)
         framing.x = Shot.share(u * new.width - one.width / 2, of: new.width - one.width)
         framing.y = Shot.share(v * new.height - one.height / 2, of: new.height - one.height)
+        followFocus(from: old, source: source)
     }
 
     /// 화면 폭과 높이를 1로 본 만큼 끌어 옮긴다. 빈 곳이 보이기 전에 멈춘다.
@@ -93,6 +94,14 @@ public struct Shot: Codable, Equatable, Identifiable, Sendable {
         let r = coverRect(source: source, canvas: one, framing: framing)
         framing.x = Shot.share(-r.minX - dx * one.width, of: r.width - one.width)
         framing.y = Shot.share(-r.minY - dy * one.height, of: r.height - one.height)
+        followFocus(from: r, source: source)
+    }
+
+    /// 화면을 옮기거나 키워도 사각형은 담고 있던 사람을 따라간다.
+    private mutating func followFocus(from old: CGRect, source: CGSize) {
+        let one = CGSize(width: Shot.k, height: 1), new = coverRect(source: source, canvas: one, framing: framing)
+        let u = (focus.cx * one.width - old.minX) / old.width, v = (focus.cy - old.minY) / old.height
+        moveFocus(toX: (new.minX + u * new.width) / one.width, y: new.minY + v * new.height)
     }
 
     private static func share(_ v: Double, of spare: Double) -> Double { spare < 1e-6 ? 0.5 : min(max(v / spare, 0), 1) }

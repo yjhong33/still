@@ -103,6 +103,22 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual((960 - b.minY) / b.height, (960 - d.minY) / d.height, accuracy: 1e-9)
     }
 
+    /// 화면을 키우고 옮겨도 사각형 가운데의 사람은 그대로다.
+    func testFocusFollowsSubject() {
+        let one = CGSize(width: 1080, height: 1920)
+        for src in sources {
+            var s = shot(); s.setFocusWidth(0.3); s.moveFocus(toX: 0.55, y: 0.45)
+            func subject() -> CGPoint {
+                let r = coverRect(source: src, canvas: one, framing: s.framing)
+                return CGPoint(x: (s.focus.cx * 1080 - r.minX) / r.width, y: (s.focus.cy * 1920 - r.minY) / r.height)
+            }
+            let before = subject()
+            s.zoomScene(to: 2, source: src); s.moveScene(x: 0.1, y: 0.08, source: src)
+            XCTAssertEqual(subject().x, before.x, accuracy: 1e-9); XCTAssertEqual(subject().y, before.y, accuracy: 1e-9)
+            XCTAssertEqual(s.focus.w, 0.3); inside(s.focusRect)
+        }
+    }
+
     /// 제안한 사각형의 중심이, 화면에 실제로 그려지는 얼굴 중심과 같아야 한다.
     func testFaceSuggestionMatchesDrawing() {
         let canvas = CGSize(width: 1080, height: 1920)
