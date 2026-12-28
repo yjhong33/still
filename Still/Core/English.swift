@@ -52,7 +52,7 @@ public let english: [String: String] = [
     "홈": "Home",
     "모든 장면에 같은 톤 쓰기": "Use this tone for all scenes",
     "모든 장면에 적용했어요": "Applied to all scenes",
-    "모서리로 크기, 두 손가락으로 확대·축소": "Drag corners, pinch to zoom in or out",
+    "모서리로 크기, 두 손가락으로 배율": "Drag corners, pinch to scale",
     "모양": "Shape",
     "문의하기": "Contact",
     "미리보기": "Preview",

@@ -129,7 +129,7 @@ private struct Preview: View {
                 if origin == nil {
                     VStack(spacing: 8) {
                         if let hint, !film.isReady {
-                            Text(hint).font(.footnote).dynamicTypeSize(...DynamicTypeSize.xLarge).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .capsule)
+                            Text(hint).font(.footnote).dynamicTypeSize(...DynamicTypeSize.xLarge).lineLimit(2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .rect(cornerRadius: 14))
                         }
                         if !film.isPlaying && peek == nil {
                             Image(systemName: "play.fill").font(.system(size: 18)).frame(width: 48, height: 48).background(.black.opacity(0.55), in: .circle)
@@ -155,7 +155,7 @@ private struct Preview: View {
         if peek != nil { return peek == shot.end ? tr("여기서 멈추고 사진이 돼요") : tr("여기부터") }
         return switch model.tool {
         case .edit: knowsEdit ? nil : tr("끌어서 이동, 벌려서 확대")
-        case .focus: knowsFocus ? nil : tr("모서리로 크기, 두 손가락으로 확대·축소")
+        case .focus: knowsFocus ? nil : tr("모서리로 크기, 두 손가락으로 배율")
         default: nil
         }
     }
