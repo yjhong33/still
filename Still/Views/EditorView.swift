@@ -36,9 +36,10 @@ struct EditorView: View {
             tools
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .onChange(of: model.shots) { stop() }
+        .onChange(of: model.shots) { stop(); playIfPreviewing() }
         .onChange(of: model.selected) { peek = nil; stop(); playIfPreviewing() }
         .onChange(of: model.tool) { peek = nil; stop(); playIfPreviewing() }
+        .onChange(of: film.failed) { _, failed in if failed { stop(); model.say(tr("미리보기를 만들지 못했어요")) } }
         .onDisappear { building?.cancel(); film.close() }
     }
 
@@ -101,6 +102,8 @@ private struct Preview: View {
     private struct Printed { let image: CGImage, shot: Shot }
     private struct Key: Equatable { let shot: Shot, tool: Tool, peek: Int?, moving: Bool }
 
+    /// 포커스에서는 사각형만 다룬다. 살짝 건드린 손가락이 재생으로 이어지지 않게 한다.
+    private var playable: Bool { model.tool != .focus }
     private var touchable: Bool { model.tool == .edit || model.tool == .focus }
     private var shot: Shot { model.shot }
 
@@ -125,21 +128,24 @@ private struct Preview: View {
                 if film.isReady { PlayerLayerView(player: film.player) }
             }
             .clipShape(.rect(cornerRadius: 12))
+            // 잘려서 안 보이는 사진도 터치는 막는다. 확대한 사진이 위쪽 버튼을 덮지 않게 한다.
+            .allowsHitTesting(false)
             .overlay(alignment: .bottom) {
                 if origin == nil {
                     VStack(spacing: 8) {
                         if let hint, !film.isReady {
                             Text(hint).font(.footnote).dynamicTypeSize(...DynamicTypeSize.xLarge).lineLimit(2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .rect(cornerRadius: 14))
                         }
-                        if !film.isPlaying && peek == nil {
+                        if playable && !film.isPlaying && peek == nil {
                             Image(systemName: "play.fill").font(.system(size: 18)).frame(width: 48, height: 48).background(.black.opacity(0.55), in: .circle)
                         }
                     }
                     .padding(10)
+                    .allowsHitTesting(false)
                 }
             }
             .overlay {
-                TouchPad(movesWhilePinching: model.tool == .edit, onStart: { start(at: $0, in: g.size) }, onMove: { move($0, in: g.size) }, onEnd: end, onTap: toggle)
+                TouchPad(movesWhilePinching: model.tool == .edit, onStart: { start(at: $0, in: g.size) }, onMove: { move($0, in: g.size) }, onEnd: end, onTap: { if playable { toggle() } })
             }
         }
         .aspectRatio(9 / 16, contentMode: .fit)
@@ -147,8 +153,8 @@ private struct Preview: View {
         .accessibilityElement()
         .accessibilityLabel(tr("장면 미리보기"))
         .accessibilityValue(film.isPlaying ? tr("재생 중") : "")
-        .accessibilityHint(tr("두 번 탭하면 재생하거나 멈춰요"))
-        .accessibilityAction { toggle() }
+        .accessibilityHint(playable ? tr("두 번 탭하면 재생하거나 멈춰요") : "")
+        .accessibilityAction { if playable { toggle() } }
     }
 
     private var hint: String? {
@@ -161,12 +167,15 @@ private struct Preview: View {
     }
 
     private func draw() async {
-        let shot = shot, frame = peek ?? shot.end
-        let raw: CGImage? = if frame != shot.end { try? await model.clips[shot.clip]?.image(at: frame) } else { await model.capture(shot) }
+        let shot = shot
+        let raw: CGImage? = if let peek { try? await model.clips[shot.clip]?.glance(at: peek) } else { await model.capture(shot) }
         guard let raw, !Task.isCancelled else { return }
         source = Source(image: raw, shot: shot)
         // 끄는 동안에는 겹쳐 그린 화면만 움직이고, 손을 떼면 완성본과 같은 그림으로 바꾼다.
         guard peek == nil, origin == nil, model.tool != .focus else { return }
+        // 막대를 미는 동안 값마다 새로 그리면 일이 쌓여 재생과 저장까지 늦어진다. 잠시 멈췄을 때만 그린다.
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
         let made = await Task.detached(priority: .userInitiated) { Renderer.still(shot, capture: raw, withPrint: true) }.value
         if !Task.isCancelled, let made { printed = Printed(image: made, shot: shot) }
     }
@@ -289,12 +298,13 @@ private struct SceneThumb: View {
     @State private var image: CGImage?
     var body: some View {
         Theme.face
-            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
+            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().allowsHitTesting(false) } }
             .frame(width: 48, height: 56)
             .opacity(isSelected ? 1 : 0.6)
             .overlay(alignment: .bottomLeading) { Text("\(number)").font(.footnote.weight(.semibold)).shadow(radius: 2).padding(4) }
             .clipShape(.rect(cornerRadius: 8))
             .overlay { if isSelected { RoundedRectangle(cornerRadius: 9).stroke(Theme.film, lineWidth: 2).padding(-2) } }
+            .contentShape(.rect)
             .task(id: shot.clip) { image = await model.clips[shot.clip]?.thumbnails(1).first }
     }
 }

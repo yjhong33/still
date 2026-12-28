@@ -7,6 +7,7 @@ struct StillApp: App {
 
     init() {
         // 소리 없는 영상만 재생하므로, 듣고 있던 음악을 끊지 않는다.
+        try? FileManager.default.removeItem(at: SaveSheet.folder) // 지난번에 공유하려고 만든 영상
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
     }
 

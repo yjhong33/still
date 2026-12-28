@@ -52,10 +52,18 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 
     enum Problem: Error { case noFrame }
 
+    private let lock = NSLock()
+    private var round = 0
+
+    /// 화면을 떠나거나 자리를 옮기면 밀린 그림은 그리지 않는다.
+    func cancelAllPendingVideoCompositionRequests() { lock.withLock { round += 1 } }
+
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
-        queue.async { [space] in
+        let mine = lock.withLock { round }
+        queue.async { [self] in
+            guard lock.withLock({ round }) == mine else { return request.finishCancelledRequest() }
             autoreleasepool {
                 guard let step = request.videoCompositionInstruction as? ShotInstruction,
                       let source = request.sourceFrame(byTrackID: step.trackID),
@@ -116,9 +124,12 @@ struct Film: @unchecked Sendable {
         return Film(composition: comp, video: video, frames: at)
     }
 
+    /// 재생은 화면에 맞는 크기로 그려 끊기지 않게 한다. 저장은 늘 원래 크기로 한다.
     func playerItem() -> AVPlayerItem {
         let item = AVPlayerItem(asset: composition)
-        item.videoComposition = video
+        let small = video.mutableCopy() as! AVMutableVideoComposition
+        small.renderSize = CGSize(width: 720, height: 1280)
+        item.videoComposition = small
         return item
     }
 }

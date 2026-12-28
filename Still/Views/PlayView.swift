@@ -50,15 +50,17 @@ struct PlayView: View {
                     Button(tr("다시 해보기")) { Task { await build() } }.buttonStyle(MainButton()).padding(.horizontal, 16)
                 } else {
                     VStack(spacing: 0) {
-                        Button(tr("저장하기")) { player.pause(); saving = .photos }.buttonStyle(MainButton()).disabled(film == nil)
-                        Button(tr("공유하기")) { player.pause(); saving = .share }.buttonStyle(QuietButton(color: Theme.ink)).disabled(film == nil)
+                        // 준비가 덜 됐어도 누를 수 있다. 준비되는 대로 저장이 이어진다.
+                        Button(tr("저장하기")) { player.pause(); saving = .photos }.buttonStyle(MainButton())
+                        Button(tr("공유하기")) { player.pause(); saving = .share }.buttonStyle(QuietButton(color: Theme.ink))
                     }
                     .padding(.horizontal, 16)
                 }
             }
-            if let saving, let film { SaveSheet(film: film, goal: saving) { self.saving = nil } }
+            if let saving { SaveSheet(film: film, goal: saving) { self.saving = nil } }
         }
         .task { await build() }
+        .onChange(of: player.failed) { _, broken in if broken && saving == nil { film = nil; failed = true } }
         .onDisappear { player.close() }
     }
 
@@ -68,8 +70,8 @@ struct PlayView: View {
             let made = try await Film.make(model.shots, clips: model.clips)
             film = made
             player.load(made.playerItem())
-            if !calm { player.play() }
-        } catch { failed = !Task.isCancelled }
+            if !calm && saving == nil { player.play() }
+        } catch { if !Task.isCancelled { failed = true; saving = nil } }
     }
 }
 
@@ -77,13 +79,17 @@ struct SaveSheet: View {
     enum Phase: Equatable { case working, done(inPhotos: Bool), noPermission, noSpace, failed }
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var model
-    let film: Film
+    /// 이어 붙이는 중이면 nil
+    let film: Film?
     let goal: PlayView.Goal
     let close: () -> Void
     @State private var phase = Phase.working
     @State private var progress = 0.0
     @State private var attempt = 0
-    private let url = URL.temporaryDirectory.appending(path: "Still.mp4")
+    /// 저장할 때마다 다른 자리에 만든다. 취소한 작업의 뒷정리가 새 파일을 지우지 않는다.
+    @State private var url = SaveSheet.folder.appending(path: UUID().uuidString).appending(path: "Still.mp4")
+    static let folder = URL.temporaryDirectory.appending(path: "exports")
+    private struct Turn: Equatable { let attempt: Int, ready: Bool }
 
     var body: some View {
         BottomSheet {
@@ -94,7 +100,7 @@ struct SaveSheet: View {
                 Button(tr("취소")) { close() }.buttonStyle(QuietButton())
             case .done(let inPhotos):
                 Text(inPhotos ? tr("사진 앱에 저장했어요") : tr("영상을 만들었어요")).font(.headline)
-                Text("\(seconds(film.frames)), 1080×1920").font(.subheadline).foregroundStyle(Theme.soft)
+                Text("\(seconds(film?.frames ?? 0)), 1080×1920").font(.subheadline).foregroundStyle(Theme.soft)
                 ShareLink(item: url) { Text(tr("공유하기")) }.buttonStyle(MainButton())
                 Button(tr("닫기")) { close() }.buttonStyle(QuietButton())
             case .noPermission:
@@ -111,16 +117,18 @@ struct SaveSheet: View {
             }
         }
         // 창이 닫히면 작업도 취소되고, 만들던 파일은 지워진다.
-        .task(id: attempt) { await save() }
+        .task(id: Turn(attempt: attempt, ready: film != nil)) { await save() }
     }
 
     private func save() async {
+        guard let film else { return }
         phase = .working
         progress = 0
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
         do {
-            let film = film, url = url
+            let url = url
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let work = Task.detached(priority: .userInitiated) { try await Exporter.write(film, to: url) { p in Task { @MainActor in progress = p } } }
             try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
             guard goal == .photos else { return phase = .done(inPhotos: false) }

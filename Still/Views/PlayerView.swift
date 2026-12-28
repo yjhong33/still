@@ -8,9 +8,11 @@ final class FilmPlayer {
     private(set) var isPlaying = false
     private(set) var frame = 0
     private(set) var isReady = false
+    private(set) var failed = false
     @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private var clock: Any?
-    @ObservationIgnored private var end: NSObjectProtocol?
+    @ObservationIgnored private var notes: [NSObjectProtocol] = []
+    @ObservationIgnored private var watch: NSKeyValueObservation?
 
     init() {
         player.isMuted = true
@@ -24,14 +26,36 @@ final class FilmPlayer {
                 MainActor.assumeIsolated { self?.frame = max(Int((t.seconds * Double(fps)).rounded(.down)), 0) }
             }
         }
-        if let end { NotificationCenter.default.removeObserver(end) }
-        end = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) }
+        forget()
+        failed = false
+        on(AVPlayerItem.didPlayToEndTimeNotification, item) { me in
+            me.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak me] _ in Task { @MainActor in me?.resume() } }
+        }
+        // 전화, 화면 잠금, 다른 앱에 다녀오면 시스템이 재생을 세워 둔다. 재생 중이었다면 이어서 튼다.
+        on(AVPlayerItem.playbackStalledNotification, item) { $0.resume() }
+        on(UIApplication.didBecomeActiveNotification, nil) { $0.resume() }
+        on(AVPlayerItem.failedToPlayToEndTimeNotification, item) { $0.fail() }
+        watch = item.observe(\.status) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in if self?.player.currentItem === item { self?.fail() } }
         }
         player.replaceCurrentItem(with: item)
         frame = 0
         isReady = true
     }
+
+    private func on(_ name: Notification.Name, _ object: Any?, _ act: @escaping @MainActor (FilmPlayer) -> Void) {
+        notes.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { act(self) } }
+        })
+    }
+    private func forget() {
+        notes.forEach { NotificationCenter.default.removeObserver($0) }
+        notes = []
+        watch = nil
+    }
+    private func resume() { if isPlaying && player.rate == 0 { player.play() } }
+    private func fail() { pause(); failed = true }
 
     func play() { player.play(); isPlaying = true }
     func pause() { player.pause(); isPlaying = false }
@@ -47,9 +71,8 @@ final class FilmPlayer {
     func close() {
         clear()
         if let clock { player.removeTimeObserver(clock) }
-        if let end { NotificationCenter.default.removeObserver(end) }
         clock = nil
-        end = nil
+        forget()
     }
 }
 

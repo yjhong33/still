@@ -108,7 +108,7 @@ private struct CutPanel: View {
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     ForEach(Array(thumbs.enumerated()), id: \.offset) { _, im in
-                        Color.clear.overlay { Image(decorative: im, scale: 1).resizable().scaledToFill() }.clipped()
+                        Color.clear.overlay { Image(decorative: im, scale: 1).resizable().scaledToFill() }.clipped().allowsHitTesting(false)
                     }
                 }
                 .background(Theme.face).clipShape(.rect(cornerRadius: 8))

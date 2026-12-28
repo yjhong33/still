@@ -34,6 +34,7 @@ public let english: [String: String] = [
     "기본": "Normal",
     "기본 선택기로 고르기": "Use the iPhone picker",
     "꺼짐": "Off",
+    "끌어서 순서를 바꿔요": "Drag to reorder",
     "끌어서 이동, 벌려서 확대": "Drag to move, pinch to zoom",
     "내가 직접 영상을 공유할 때만이에요. iCloud에만 있는 사진은 iOS가 Apple에서 내려받아요.": "Only when you share a video yourself. Photos stored only in iCloud are downloaded from Apple by iOS.",
     "다른 앨범을 골라요": "Chooses another album",

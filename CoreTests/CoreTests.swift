@@ -259,6 +259,15 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testShift() {
+        var a = ["a", "b", "c", "d"]
+        a.shift(from: 0, to: 2); XCTAssertEqual(a, ["b", "c", "a", "d"])
+        a.shift(from: 3, to: 0); XCTAssertEqual(a, ["d", "b", "c", "a"])
+        a.shift(from: 1, to: 99); XCTAssertEqual(a, ["d", "c", "a", "b"])
+        a.shift(from: 2, to: -5); XCTAssertEqual(a, ["a", "d", "c", "b"])
+        a.shift(from: 9, to: 0); XCTAssertEqual(a, ["a", "d", "c", "b"])
+    }
+
     func testHistory() {
         var h = History(1, limit: 3)
         XCTAssertFalse(h.commit(1)); h.commit(2); h.commit(3)

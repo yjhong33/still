@@ -36,3 +36,12 @@ public struct History<Value: Equatable> {
         return v
     }
 }
+
+extension Array {
+    /// 하나를 다른 자리로 옮긴다. 자리가 범위를 벗어나면 끝으로 맞춘다.
+    mutating func shift(from i: Int, to j: Int) {
+        guard indices.contains(i) else { return }
+        let j = Swift.min(Swift.max(j, 0), count - 1)
+        if i != j { insert(remove(at: i), at: j) }
+    }
+}

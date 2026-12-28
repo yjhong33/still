@@ -18,7 +18,7 @@ struct ProjectCover: View {
     @State private var image: CGImage?
     var body: some View {
         Theme.face
-            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
+            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().allowsHitTesting(false) } }
             .clipShape(.rect(cornerRadius: 8))
             .contentShape(.rect)
             .task(id: project.shots.first) { image = await model.cover(project) }

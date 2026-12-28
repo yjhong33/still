@@ -12,6 +12,7 @@ final class Clip: @unchecked Sendable {
     let size: CGSize
     let frames: Int
     private let generator: AVAssetImageGenerator
+    private let scrubber: AVAssetImageGenerator
 
     enum Problem: Error { case unreadable, tooShort }
 
@@ -28,10 +29,17 @@ final class Clip: @unchecked Sendable {
         frames = Int((range.end.seconds * Double(fps)).rounded(.down))
         guard frames >= 20 else { throw Problem.tooShort }
 
-        generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
+        generator = Clip.exact(asset)
+        scrubber = Clip.exact(asset)
+        scrubber.maximumSize = CGSize(width: 1280, height: 1280)
+    }
+
+    private static func exact(_ asset: AVAsset) -> AVAssetImageGenerator {
+        let g = AVAssetImageGenerator(asset: asset)
+        g.appliesPreferredTrackTransform = true
+        g.requestedTimeToleranceBefore = .zero
+        g.requestedTimeToleranceAfter = .zero
+        return g
     }
 
     /// 프레임의 한가운데 시각. 경계에 걸려 옆 프레임이 나오는 일을 막는다.
@@ -40,6 +48,11 @@ final class Clip: @unchecked Sendable {
     /// 원본 해상도의 프레임. 멈춘 배경과 같은 프레임이다.
     func image(at frame: Int) async throws -> CGImage {
         try await generator.image(at: Clip.time(frame)).image
+    }
+
+    /// 손잡이를 끄는 동안 보여 줄 조금 작은 프레임. 끌다 취소되는 일이 재생과 저장에 쓰는 프레임을 건드리지 않게 따로 둔다.
+    func glance(at frame: Int) async throws -> CGImage {
+        try await scrubber.image(at: Clip.time(frame)).image
     }
 
     func thumbnails(_ count: Int) async -> [CGImage] {

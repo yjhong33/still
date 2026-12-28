@@ -190,6 +190,45 @@ final class PipelineTests: XCTestCase {
         XCTAssertLessThan(last.difference(still), 4)
     }
 
+    /// 끝까지 간 뒤에도, 시스템이 세워 둔 뒤에도 이어서 재생한다.
+    @MainActor func testPlaybackKeepsGoing() async throws {
+        let clip = try await Clip(url: movie("a.mov", frames: 30, upright: CGSize(width: 540, height: 960), rotated: false))
+        let film = try await Film.make([Shot(clip: clip.name, frames: clip.frames)], clips: [clip.name: clip])
+        XCTAssertEqual(film.playerItem().videoComposition?.renderSize, CGSize(width: 720, height: 1280))
+        XCTAssertEqual(film.video.renderSize, Renderer.canvas, "저장 크기는 그대로")
+        let player = FilmPlayer()
+        defer { player.close() }
+        player.load(film.playerItem())
+        player.play()
+        func moves(_ why: String) async throws {
+            var seen: Set<Int> = []
+            for _ in 0..<40 { seen.insert(player.frame); try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertGreaterThan(seen.count, 5, why)
+        }
+        try await Task.sleep(for: .seconds(8)) // 영상은 2초 남짓이라 여러 번 되돌아간 뒤다
+        try await moves("되풀이")
+        player.player.pause()
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await moves("앱으로 돌아온 뒤")
+        XCTAssertFalse(player.failed)
+        player.pause()
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertEqual(player.player.rate, 0, "직접 멈춘 것은 그대로 둔다")
+    }
+
+    /// 손잡이를 빠르게 끌다 취소해도, 재생과 저장에 쓰는 프레임은 받을 수 있다.
+    func testScrubbingDoesNotBreakCapture() async throws {
+        let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
+        async let film = Film.make([Shot(clip: clip.name, frames: clip.frames)], clips: [clip.name: clip])
+        for f in 0..<30 {
+            let t = Task { try? await clip.glance(at: f) }
+            try await Task.sleep(for: .milliseconds(5))
+            t.cancel()
+        }
+        let made = try await film
+        XCTAssertGreaterThan(made.frames, 0)
+    }
+
     func testCancelLeavesNoFile() async throws {
         let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 540, height: 960), rotated: false))
         let film = try await Film.make([Shot(clip: clip.name, frames: clip.frames)], clips: [clip.name: clip])
@@ -305,6 +344,18 @@ final class PipelineTests: XCTestCase {
         model.screen = .play
         try await shoot("5-play", wait: 14)
         try await shoot("5-play-small", CGSize(width: 375, height: 667), wait: 8)
+        // 고른 순서를 끄는 줄: 두 장, 여섯 장, 열 장
+        let rows = UIHostingController(rootView: VStack(alignment: .leading, spacing: 24) {
+            ForEach([2, 6, 10], id: \.self) { n in
+                OrderRow(ids: (0..<n).map(String.init)) { i in Color(hue: Double(i) / 10, saturation: 0.5, brightness: 0.6) } move: { _, _ in }
+            }
+        }.padding(16).frame(width: 375).background(Theme.background).foregroundStyle(Theme.ink))
+        let board = UIWindow(windowScene: scene)
+        board.rootViewController = rows
+        board.makeKeyAndVisible()
+        try await Task.sleep(for: .seconds(1))
+        attach(UIGraphicsImageRenderer(bounds: board.bounds).image { _ in board.drawHierarchy(in: board.bounds, afterScreenUpdates: true) }, "1-order")
+        board.isHidden = true
         UserDefaults.standard.set("en", forKey: Language.key)
         model.screen = .home; try await shoot("9-en-home", CGSize(width: 375, height: 667), wait: 3)
         model.screen = .settings; try await shoot("9-en-settings", wait: 2)
