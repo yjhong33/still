@@ -33,11 +33,7 @@ struct ProjectsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Text(tr("최근 편집")).font(.headline).accessibilityAddTraits(.isHeader)
-                HStack { IconButton("chevron.left", tr("뒤로")) { model.screen = .home }; Spacer() }
-            }
-            .padding(.horizontal, 4)
+            Text(tr("최근 편집")).font(.headline).accessibilityAddTraits(.isHeader).frame(maxWidth: .infinity, minHeight: 48)
             if model.projects.isEmpty {
                 Spacer()
                 Text(tr("아직 편집이 없어요")).font(.headline)

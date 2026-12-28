@@ -282,6 +282,7 @@ final class PipelineTests: XCTestCase {
             w.isHidden = true
         }
         try await shoot("1-home", wait: 6)
+        try await shoot("1-home-large", CGSize(width: 375, height: 667), .accessibility3, wait: 3)
         model.screen = .projects; try await shoot("1-projects")
         model.screen = .settings; try await shoot("1-settings", wait: 2)
         model.screen = .edit

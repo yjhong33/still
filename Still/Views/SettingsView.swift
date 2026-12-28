@@ -16,8 +16,9 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             ZStack {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                HStack { IconButton("chevron.left", tr("뒤로")) { if page == .main { model.screen = .home } else { page = .main } }; Spacer() }
+                if page != .main { HStack { IconButton("chevron.left", tr("뒤로")) { page = .main }; Spacer() } }
             }
+            .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 4)
             ScrollView {
                 Group {
