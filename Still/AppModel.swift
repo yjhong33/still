@@ -27,7 +27,12 @@ struct Toast: Equatable {
 @MainActor @Observable
 final class AppModel {
     enum Source { case asset(PHAsset), item(NSItemProvider) }
-    struct ImportJob: Equatable { var index = 0, count: Int, fraction = 0.0, fromCloud = false }
+    struct ImportJob: Equatable {
+        var count: Int
+        var index = 0
+        var fraction = 0.0
+        var fromCloud = false
+    }
 
     static let limit = 10
 
