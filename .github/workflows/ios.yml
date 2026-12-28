@@ -1,0 +1,33 @@
+name: iOS
+on:
+  push:
+    paths: ["Still/**", "StillTests/**", "CoreTests/**", "Config/**", "Still.xcodeproj/**", "Package.swift", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core tests
+        run: swift test
+      - name: Simulator tests
+        run: |
+          xcodebuild -version
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for k,v in json.load(sys.stdin)['devices'].items() if 'iOS' in k for d in v if d['name'].startswith('iPhone')][-1])")
+          set -o pipefail
+          xcodebuild test -project Still.xcodeproj -scheme Still -destination "id=$ID" -resultBundlePath Still.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning:|Test Case|Test Suite|\*\* |Executed" 
+      - name: Screens
+        if: always()
+        run: xcrun xcresulttool export attachments --path Still.xcresult --output-path screens || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens
+          if-no-files-found: ignore

@@ -1,0 +1,224 @@
+import Photos
+import PhotosUI
+import SwiftUI
+
+struct PickerView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+    @State private var picks: [PHAsset] = []
+    @State private var usesSystemPicker = false
+
+    private var library: Library { model.library }
+    private var back: Screen { model.isAppending ? .edit : .home }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(model.isAppending ? "장면 추가" : "Live Photo 고르기").font(.headline).accessibilityAddTraits(.isHeader)
+                HStack { IconButton("chevron.left", "뒤로") { model.screen = back }; Spacer() }
+            }
+            .padding(.horizontal, 4)
+            if library.canRead { browser } else if library.status == .notDetermined { Spacer() } else { denied }
+        }
+        .task { await library.start() }
+        .onChange(of: phase) { _, now in if now == .active { Task { await library.refreshStatus() } } }
+        .sheet(isPresented: $usesSystemPicker) {
+            SystemPicker(limit: model.room) { items in usesSystemPicker = false; model.add(items.map { .item($0) }) }.ignoresSafeArea()
+        }
+    }
+
+    // MARK: 보관함
+
+    @ViewBuilder private var browser: some View {
+        @Bindable var library = model.library
+        HStack(spacing: 0) {
+            IconButton("chevron.left", "이전 달") { Task { await library.goOlder() } }.disabled(library.older == nil)
+            Text(library.month.map(monthName) ?? "사진").font(.headline).frame(minWidth: 112)
+            IconButton("chevron.right", "다음 달") { Task { await library.goNewer() } }.disabled(library.newer == nil)
+            Spacer()
+            Toggle(isOn: $library.onlyLive) { Label("Live만", systemImage: "livephoto").font(.subheadline).frame(minHeight: 36) }
+                .toggleStyle(.button).padding(.trailing, 12)
+        }
+        .padding(.leading, 4)
+        if library.status == .limited {
+            HStack {
+                Text("허용한 사진만 보여요").font(.subheadline).foregroundStyle(Theme.soft)
+                Spacer()
+                Button("사진 더 고르기") { presentLimited() }.font(.subheadline).foregroundStyle(Theme.film).frame(minHeight: 48)
+            }
+            .padding(.horizontal, 16)
+        }
+        if library.days.isEmpty && !library.isLoading { empty } else { grid }
+        tray
+    }
+
+    private var grid: some View {
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
+                ForEach(library.days) { day in
+                    Section {
+                        ForEach(day.assets, id: \.localIdentifier) { cell($0) }
+                    } header: {
+                        Text(dayName(day.id)).font(.subheadline).foregroundStyle(Theme.soft)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12).padding(.bottom, 4)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 16)
+        }
+    }
+
+    private func cell(_ asset: PHAsset) -> some View {
+        let live = asset.mediaSubtypes.contains(.photoLive)
+        let order = picks.firstIndex { $0.localIdentifier == asset.localIdentifier }.map { $0 + 1 }
+        let kind = live ? "Live Photo" : asset.mediaType == .video ? "영상" : "사진"
+        return Button { tap(asset, live: live) } label: {
+            AssetThumb(asset: asset, images: library.images)
+                .opacity(live ? 1 : 0.32)
+                .overlay(alignment: .topLeading) {
+                    if live { Image(systemName: "livephoto").font(.footnote).shadow(radius: 2).padding(6) }
+                }
+                .overlay(alignment: .bottom) { if !live { Text(kind).font(.footnote).padding(6) } }
+                .overlay(alignment: .topTrailing) {
+                    if live {
+                        Text(order.map(String.init) ?? " ").font(.footnote.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(Theme.background).frame(width: 26, height: 26)
+                            .background(order == nil ? Color.black.opacity(0.25) : Theme.film, in: .circle)
+                            .overlay { if order == nil { Circle().stroke(.white.opacity(0.9), lineWidth: 1.5) } }
+                            .padding(6)
+                    }
+                }
+                .overlay { if order != nil { RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.film, lineWidth: 3) } }
+                .clipShape(.rect(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label(asset, kind: kind))
+        .accessibilityValue(order.map { "\($0)번째로 고름" } ?? "")
+        .accessibilityAddTraits(order == nil ? [] : .isSelected)
+    }
+
+    private func tap(_ asset: PHAsset, live: Bool) {
+        guard live else { return model.say("움직임이 있는 Live Photo만 쓸 수 있어요") }
+        if let i = picks.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) { picks.remove(at: i) }
+        else if picks.count >= model.room { model.say("장면은 \(AppModel.limit)개까지 이을 수 있어요") }
+        else { picks.append(asset) }
+    }
+
+    /// 고른 순서. 버튼으로 앞뒤를 바꾼다.
+    private var tray: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().overlay(Theme.line)
+            Text(picks.isEmpty ? "이어 붙일 순서대로 눌러 주세요" : "이 순서대로 이어져요").font(.subheadline).foregroundStyle(Theme.soft).padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(picks.enumerated()), id: \.element.localIdentifier) { i, a in
+                        HStack(spacing: 0) {
+                            AssetThumb(asset: a, images: library.images).frame(width: 48, height: 64)
+                            if picks.count > 1 {
+                                IconButton("arrow.left", "\(i + 1)번째를 앞으로") { picks.swapAt(i, i - 1) }.disabled(i == 0)
+                                IconButton("arrow.right", "\(i + 1)번째를 뒤로") { picks.swapAt(i, i + 1) }.disabled(i == picks.count - 1)
+                            }
+                        }
+                        .background(Theme.face).clipShape(.rect(cornerRadius: 10))
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .frame(height: 64)
+            Button(picks.isEmpty ? "Live Photo를 골라 주세요" : model.isAppending ? "\(picks.count)개 추가하기" : "\(picks.count)개 이어 붙이기") { model.add(picks.map { .asset($0) }) }
+                .buttonStyle(MainButton()).disabled(picks.isEmpty).padding(.horizontal, 16).padding(.bottom, 8)
+        }
+    }
+
+    // MARK: 비었거나 막혔을 때
+
+    private var empty: some View {
+        VStack(spacing: 8) {
+            Spacer()
+            Text(library.onlyLive ? "Live Photo가 없어요" : "사진이 없어요").font(.headline)
+            Text(library.onlyLive ? "카메라 앱에서 Live를 켜고 찍은 사진이 여기에 나와요." : "사진을 찍으면 여기에 나와요.")
+                .font(.subheadline).foregroundStyle(Theme.soft).multilineTextAlignment(.center)
+            Spacer()
+        }
+        .padding(.horizontal, 32).frame(maxWidth: .infinity)
+    }
+
+    private var denied: some View {
+        VStack(spacing: 8) {
+            Spacer()
+            Text("사진 접근이 꺼져 있어요").font(.headline)
+            Text("허용하지 않아도 iPhone 기본 선택기로 Live Photo를 고를 수 있어요.").font(.subheadline).foregroundStyle(Theme.soft).multilineTextAlignment(.center)
+            Spacer()
+            Button("기본 선택기로 고르기") { usesSystemPicker = true }.buttonStyle(MainButton())
+            Button("설정에서 허용하기") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(QuietButton())
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func presentLimited() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        guard let top = scene?.keyWindow?.rootViewController else { return }
+        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top)
+    }
+
+    private func monthName(_ d: Date) -> String {
+        let thisYear = Calendar.current.isDate(d, equalTo: .now, toGranularity: .year)
+        return d.formatted((thisYear ? Date.FormatStyle().month(.wide) : Date.FormatStyle().year().month(.wide)).locale(Locale(identifier: "ko_KR")))
+    }
+    private func dayName(_ d: Date) -> String { d.formatted(Date.FormatStyle().day().weekday(.wide).locale(Locale(identifier: "ko_KR"))) }
+    private func label(_ a: PHAsset, kind: String) -> String {
+        guard let d = a.creationDate else { return kind }
+        return kind + ", " + d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: "ko_KR")))
+    }
+}
+
+struct AssetThumb: View {
+    let asset: PHAsset
+    let images: PHCachingImageManager
+    @State private var image: UIImage?
+    @State private var request: PHImageRequestID?
+
+    var body: some View {
+        Theme.face.aspectRatio(3 / 4, contentMode: .fit)
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipped()
+            .contentShape(.rect)
+            .onAppear {
+                guard image == nil else { return }
+                let o = PHImageRequestOptions()
+                o.deliveryMode = .opportunistic
+                o.isNetworkAccessAllowed = true
+                request = images.requestImage(for: asset, targetSize: CGSize(width: 360, height: 480), contentMode: .aspectFill, options: o) { im, _ in
+                    if let im { Task { @MainActor in image = im } }
+                }
+            }
+            .onDisappear { if let request { images.cancelImageRequest(request) }; request = nil }
+    }
+}
+
+/// 권한 없이 쓰는 iOS 기본 선택기. 고른 순서를 지킨다.
+struct SystemPicker: UIViewControllerRepresentable {
+    let limit: Int
+    let done: ([NSItemProvider]) -> Void
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var c = PHPickerConfiguration()
+        c.filter = .livePhotos
+        c.selectionLimit = limit
+        c.selection = .ordered
+        c.preferredAssetRepresentationMode = .current
+        let v = PHPickerViewController(configuration: c)
+        v.delegate = context.coordinator
+        return v
+    }
+    func updateUIViewController(_ v: PHPickerViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let done: ([NSItemProvider]) -> Void
+        init(done: @escaping ([NSItemProvider]) -> Void) { self.done = done }
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) { done(results.map(\.itemProvider)) }
+    }
+}

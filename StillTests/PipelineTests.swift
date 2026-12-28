@@ -1,0 +1,210 @@
+import AVFoundation
+import SwiftUI
+import XCTest
+@testable import Still
+
+/// 합성 영상으로 가져온 뒤부터 저장까지를 시뮬레이터에서 확인한다. 실제 Live Photo와 실기 성능은 다루지 않는다.
+final class PipelineTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    /// 프레임마다 흰 막대가 오른쪽으로 움직이는 영상. rotated면 iPhone 세로 촬영처럼 눕혀 저장하고 회전값을 붙인다.
+    private func movie(_ name: String, frames: Int = 60, upright: CGSize, rotated: Bool) async throws -> URL {
+        let url = folder.appending(path: name)
+        let raw = rotated ? CGSize(width: upright.height, height: upright.width) : upright
+        let w = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: raw.width, AVVideoHeightKey: raw.height])
+        if rotated { input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: upright.width, ty: 0) }
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: raw.width, kCVPixelBufferHeightKey as String: raw.height])
+        w.add(input)
+        XCTAssertTrue(w.startWriting())
+        w.startSession(atSourceTime: .zero)
+        for f in 0..<frames {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+            var b: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &b)
+            let buffer = try XCTUnwrap(b)
+            CVPixelBufferLockBaseAddress(buffer, [])
+            let c = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: Int(raw.width), height: Int(raw.height), bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            c.translateBy(x: 0, y: raw.height); c.scaleBy(x: 1, y: -1) // 위가 원점
+            if rotated { c.concatenate(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: upright.width, ty: 0).inverted()) }
+            c.setFillColor(CGColor(red: 0.75, green: 0.15, blue: 0.1, alpha: 1)); c.fill(CGRect(origin: .zero, size: upright))
+            c.setFillColor(CGColor(red: 0.1, green: 0.25, blue: 0.7, alpha: 1)); c.fill(CGRect(x: 0, y: upright.height * 0.7, width: upright.width, height: upright.height * 0.3))
+            c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            c.fill(CGRect(x: upright.width * (0.2 + 0.6 * Double(f) / Double(frames)), y: 0, width: upright.width * 0.05, height: upright.height))
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            XCTAssertTrue(adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: 30)))
+        }
+        input.markAsFinished()
+        await w.finishWriting()
+        return url
+    }
+
+    private struct Pixels {
+        let w: Int, h: Int, data: [UInt8]
+        init(_ image: CGImage, width: Int = 108, height: Int = 192) {
+            w = width; h = height
+            var d = [UInt8](repeating: 0, count: width * height * 4)
+            CGContext(data: &d, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                .draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            data = d
+        }
+        func at(_ x: Double, _ y: Double) -> (r: Int, g: Int, b: Int) {
+            let i = (min(Int(y * Double(h)), h - 1) * w + min(Int(x * Double(w)), w - 1)) * 4
+            return (Int(data[i]), Int(data[i + 1]), Int(data[i + 2]))
+        }
+        func difference(_ o: Pixels) -> Double { zip(data, o.data).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(data.count) }
+    }
+
+    private func frames(of url: URL) async throws -> [Pixels] {
+        let asset = AVURLAsset(url: url)
+        let track = try await XCTUnwrapAsync(asset.loadTracks(withMediaType: .video).first)
+        let reader = try AVAssetReader(asset: asset)
+        let out = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        reader.add(out)
+        reader.startReading()
+        var all: [Pixels] = []
+        while let s = out.copyNextSampleBuffer() {
+            guard let b = CMSampleBufferGetImageBuffer(s) else { continue }
+            let im = CIImage(cvPixelBuffer: b)
+            all.append(Pixels(try XCTUnwrap(Renderer.context.createCGImage(im, from: im.extent))))
+        }
+        return all
+    }
+    private func XCTUnwrapAsync<T>(_ v: T?) async throws -> T { try XCTUnwrap(v) }
+
+    @MainActor private func attach(_ image: UIImage, _ name: String) {
+        let a = XCTAttachment(image: image)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    func testExportStopsCompletelyAndContinues() async throws {
+        let a = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
+        let b = try await Clip(url: movie("b.mov", upright: CGSize(width: 540, height: 960), rotated: false))
+        XCTAssertEqual(a.size, CGSize(width: 720, height: 960))
+        XCTAssertEqual(a.frames, 60)
+        var s = Shot(clip: a.name, frames: a.frames), t = Shot(clip: b.name, frames: b.frames)
+        s.setEnd(39); s.hold = 30; s.pan = 0.3; t.hold = 15; t.border = .contact
+        let film = try await Film.make([s, t], clips: [a.name: a, b.name: b])
+        let url = folder.appending(path: "out.mp4")
+        try await Exporter.write(film, to: url) { _ in }
+
+        let asset = AVURLAsset(url: url)
+        let video = try await XCTUnwrapAsync(asset.loadTracks(withMediaType: .video).first)
+        let size = try await video.load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 1080, height: 1920))
+        let sounds = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertTrue(sounds.isEmpty)
+
+        let f = try await frames(of: url)
+        XCTAssertEqual(f.count, Timeline.total([s, t]))
+        XCTAssertEqual(f.count, 145)
+        for i in stride(from: 1, to: 39, by: 6) { XCTAssertGreaterThan(f[i].difference(f[i + 3]), 0.5, "움직이는 구간 \(i)") }
+        for i in 41..<70 { XCTAssertLessThan(f[40].difference(f[i]), 0.8, "멈춘 구간 \(i)") }
+        XCTAssertGreaterThan(f[39].difference(f[40]), 1, "사진이 떠야 한다")
+        for i in 131..<145 { XCTAssertLessThan(f[130].difference(f[i]), 0.8, "둘째 장면의 멈춘 구간 \(i)") }
+        // 위는 붉고 아래는 푸르다: 회전과 위아래가 맞다
+        XCTAssertGreaterThan(f[2].at(0.05, 0.1).r, f[2].at(0.05, 0.1).b + 60)
+        XCTAssertGreaterThan(f[2].at(0.05, 0.9).b, f[2].at(0.05, 0.9).r + 60)
+        // 사진 안은 흑백, 밖은 컬러
+        let c = f[60].at(s.printRect.minX + 0.04, s.printRect.midY)
+        XCTAssertLessThan(max(c.r, c.g, c.b) - min(c.r, c.g, c.b), 14)
+        XCTAssertGreaterThan(f[60].at(0.05, 0.1).r, f[60].at(0.05, 0.1).b + 60)
+    }
+
+    /// 사진 속 막대와 멈춘 배경의 막대가 같은 세로줄에 있어야 한다.
+    func testPrintLinesUpWithFrozenBackground() async throws {
+        let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
+        var s = Shot(clip: clip.name, frames: clip.frames)
+        s.setEnd(29); s.placement.scale = 1; s.border = .none
+        let capture = try await clip.image(at: s.end)
+        let image = try XCTUnwrap(Renderer.still(s, capture: capture, withPrint: true))
+        let p = Pixels(image, width: 540, height: 960)
+        func bar(_ y: Double) -> Double {
+            let xs = (0..<540).filter { let c = p.at((Double($0) + 0.5) / 540, y); return min(c.r, c.g, c.b) > 200 }
+            return xs.isEmpty ? -1 : Double(xs.reduce(0, +)) / Double(xs.count)
+        }
+        XCTAssertEqual(bar(0.05), bar(s.printRect.midY), accuracy: 2)
+        await attach(UIImage(cgImage: image), "aligned")
+    }
+
+    /// 저장한 멈춘 장면과 편집 화면의 정지 미리보기가 같은 그림인지
+    func testPreviewMatchesExport() async throws {
+        let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
+        var s = Shot(clip: clip.name, frames: clip.frames); s.hold = 15
+        let url = folder.appending(path: "out.mp4")
+        try await Exporter.write(Film.make([s], clips: [clip.name: clip]), to: url) { _ in }
+        let last = try await XCTUnwrapAsync(frames(of: url).last)
+        let still = try await XCTUnwrap(Renderer.still(s, capture: clip.image(at: s.end), withPrint: true))
+        XCTAssertLessThan(last.difference(Pixels(still)), 6)
+    }
+
+    func testCancelLeavesNoFile() async throws {
+        let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 540, height: 960), rotated: false))
+        let film = try await Film.make([Shot(clip: clip.name, frames: clip.frames)], clips: [clip.name: clip])
+        let url = folder.appending(path: "out.mp4")
+        let job = Task { try await Exporter.write(film, to: url) { _ in } }
+        try await Task.sleep(for: .milliseconds(60))
+        job.cancel()
+        do { try await job.value; XCTFail("취소되지 않음") } catch is CancellationError {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testBrokenAndShortFiles() async throws {
+        let bad = folder.appending(path: "x.mov")
+        try Data("no".utf8).write(to: bad)
+        do { _ = try await Clip(url: bad); XCTFail("깨진 파일") } catch {}
+        do { _ = try await Clip(url: movie("s.mov", frames: 8, upright: CGSize(width: 540, height: 960), rotated: false)); XCTFail("짧은 파일") } catch Clip.Problem.tooShort {}
+    }
+
+    @MainActor func testProjectRestores() async throws {
+        let url = try await movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true)
+        let shot = Shot(clip: url.lastPathComponent, frames: 60)
+        try JSONEncoder().encode([shot, Shot(clip: "gone.mov", frames: 60)]).write(to: folder.appending(path: "project.json"))
+        let model = AppModel(folder: folder)
+        await model.restore()
+        XCTAssertEqual(model.shots, [shot], "영상이 사라진 장면은 빠진다")
+        model.shot.tone = .deep; model.commit()
+        model.undo(); XCTAssertEqual(model.shot.tone, .plain)
+        model.redo(); XCTAssertEqual(model.shot.tone, .deep)
+        let again = AppModel(folder: folder)
+        await again.restore()
+        XCTAssertEqual(again.shot.tone, .deep)
+    }
+
+    /// 화면을 실제로 그려 그림으로 남긴다.
+    @MainActor func testScreens() async throws {
+        for n in ["a.mov", "b.mov"] { _ = try await movie(n, upright: CGSize(width: 720, height: 960), rotated: true) }
+        try JSONEncoder().encode(["a.mov", "b.mov"].map { Shot(clip: $0, frames: 60) }).write(to: folder.appending(path: "project.json"))
+        let model = AppModel(folder: folder)
+        await model.restore()
+        XCTAssertEqual(model.shots.count, 2)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func shoot(_ name: String, _ size: CGSize? = nil, _ type: DynamicTypeSize = .large) async throws {
+            let w = UIWindow(windowScene: scene)
+            if let size { w.frame = CGRect(origin: .zero, size: size) }
+            w.rootViewController = UIHostingController(rootView: RootView().environment(model).dynamicTypeSize(type))
+            w.makeKeyAndVisible()
+            try await Task.sleep(for: .seconds(1.5))
+            attach(UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }, name)
+            w.isHidden = true
+        }
+        try await shoot("1-home")
+        model.screen = .edit
+        for t in Tool.allCases { model.tool = t; try await shoot("2-edit-\(t)") }
+        model.tool = .cut
+        try await shoot("3-small", CGSize(width: 320, height: 568))
+        try await shoot("4-large-text", nil, .accessibility2)
+        model.screen = .play
+        try await shoot("5-play")
+    }
+}
