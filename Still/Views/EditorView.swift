@@ -264,47 +264,36 @@ private struct LiveScene: View {
     }
 }
 
+/// 장면을 고르고, 끌어서 순서를 바꾼다.
 private struct SceneStrip: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(model.shots.enumerated()), id: \.element.id) { i, s in
-                        Button { model.selected = i } label: { SceneThumb(shot: s, number: i + 1, isSelected: i == model.selected) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(tr("{0}번째 장면", i + 1))
-                            .accessibilityAddTraits(i == model.selected ? .isSelected : [])
-                    }
-                    if model.shots.count < AppModel.limit {
-                        Button { model.pick(appending: true) } label: { Image(systemName: "plus").frame(width: 48, height: 56).background(Theme.face, in: .rect(cornerRadius: 8)) }
-                            .buttonStyle(.plain).accessibilityLabel(tr("장면 추가"))
-                    }
-                }
-                .padding(4)
+        let shots = model.shots // 장면이 빠지는 순간에도 어긋난 자리를 읽지 않게 붙잡아 둔다
+        HStack(spacing: 8) {
+            OrderRow(ids: shots.map(\.id.uuidString), height: 56, selected: model.selected) { i in
+                SceneThumb(shot: shots[i])
+            } move: { model.move(from: $0, to: $1) } pick: { model.selected = $0 } done: { model.commit() }
+                .layoutPriority(1)
+            if model.shots.count < AppModel.limit {
+                Button { model.pick(appending: true) } label: { Image(systemName: "plus").frame(width: 44, height: 56).background(Theme.face, in: .rect(cornerRadius: 8)).contentShape(.rect) }
+                    .buttonStyle(.plain).accessibilityLabel(tr("장면 추가"))
             }
-            IconButton("arrow.left", tr("장면을 앞으로")) { model.move(by: -1) }.disabled(model.selected == 0)
-            IconButton("arrow.right", tr("장면을 뒤로")) { model.move(by: 1) }.disabled(model.selected >= model.shots.count - 1)
+            Spacer(minLength: 0)
             IconButton("trash", tr("장면 빼기")) { model.removeSelected() }.disabled(model.shots.count < 2)
         }
-        .padding(.leading, 12).padding(.trailing, 4)
+        .padding(.leading, 16).padding(.trailing, 4)
         .frame(height: 68)
     }
 }
 
 private struct SceneThumb: View {
     @Environment(AppModel.self) private var model
-    let shot: Shot, number: Int, isSelected: Bool
+    let shot: Shot
     @State private var image: CGImage?
     var body: some View {
         Theme.face
-            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().allowsHitTesting(false) } }
-            .frame(width: 48, height: 56)
-            .opacity(isSelected ? 1 : 0.6)
-            .overlay(alignment: .bottomLeading) { Text("\(number)").font(.footnote.weight(.semibold)).shadow(radius: 2).padding(4) }
-            .clipShape(.rect(cornerRadius: 8))
-            .overlay { if isSelected { RoundedRectangle(cornerRadius: 9).stroke(Theme.film, lineWidth: 2).padding(-2) } }
-            .contentShape(.rect)
+            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
+            .clipped()
             .task(id: shot.clip) { image = await model.clips[shot.clip]?.thumbnails(1).first }
     }
 }

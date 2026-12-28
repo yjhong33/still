@@ -168,11 +168,11 @@ final class AppModel {
         save()
     }
 
-    func move(by d: Int) {
-        guard shots.indices.contains(selected + d) else { return }
-        shots.swapAt(selected, selected + d)
-        selected += d
-        commit()
+    /// 끄는 동안 여러 번 불린다. 기록은 손을 뗄 때 commit()으로 한 번만 한다.
+    func move(from i: Int, to j: Int) {
+        guard shots.indices.contains(i), shots.indices.contains(j) else { return }
+        shots.shift(from: i, to: j)
+        selected = j
     }
 
     func removeSelected() {

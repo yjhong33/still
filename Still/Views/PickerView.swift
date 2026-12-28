@@ -114,10 +114,10 @@ struct PickerView: View {
         VStack(alignment: .leading, spacing: 8) {
             Divider().overlay(Theme.line)
             Text(picks.isEmpty ? tr("이어 붙일 순서대로 눌러 주세요") : picks.count > 1 ? tr("끌어서 순서를 바꿔요") : tr("이 순서대로 이어져요")).font(.subheadline).foregroundStyle(Theme.soft).padding(.horizontal, 16)
-            OrderRow(ids: picks.map(\.localIdentifier)) { i in
+            OrderRow(ids: picks.map(\.localIdentifier)) { [picks] i in
                 AssetThumb(asset: picks[i], images: library.images)
             } move: { picks.shift(from: $0, to: $1) }
-                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
             Button(picks.isEmpty ? tr("Live Photo를 골라 주세요") : model.isAppending ? tr("{0}개 추가하기", picks.count) : tr("{0}개 이어 붙이기", picks.count)) { model.add(picks.map { .asset($0) }) }
                 .buttonStyle(MainButton()).disabled(picks.isEmpty).padding(.horizontal, 16).padding(.bottom, 8)
         }
@@ -157,70 +157,6 @@ struct PickerView: View {
     private func label(_ a: PHAsset, kind: String) -> String {
         guard let d = a.creationDate else { return kind }
         return kind + ", " + d.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(Language.locale))
-    }
-}
-
-/// 고른 장면을 끌어서 순서를 바꾼다. 열 개까지 한 줄에 다 보여 옆으로 넘길 일이 없다.
-struct OrderRow<Thumb: View>: View {
-    struct Grab: Equatable { let id: String, x: Double }
-    @Environment(\.accessibilityReduceMotion) private var calm
-    let ids: [String]
-    let thumb: (Int) -> Thumb
-    let move: (Int, Int) -> Void
-    /// 손을 떼거나 시스템이 끊어도 저절로 비워진다.
-    @GestureState(resetTransaction: Transaction(animation: Theme.ease)) private var grab: Grab?
-    private let gap = 6.0
-
-    init(ids: [String], @ViewBuilder thumb: @escaping (Int) -> Thumb, move: @escaping (Int, Int) -> Void) {
-        self.ids = ids
-        self.thumb = thumb
-        self.move = move
-    }
-
-    var body: some View {
-        GeometryReader { g in
-            let n = Double(max(ids.count, 1)), width = min(48, (g.size.width - gap * (n - 1)) / n), slot = width + gap
-            ZStack(alignment: .topLeading) {
-                ForEach(Array(ids.enumerated()), id: \.element) { i, id in
-                    let lifted = grab?.id == id
-                    card(i, width: width)
-                        .scaleEffect(lifted ? 1.08 : 1)
-                        .shadow(color: .black.opacity(lifted ? 0.5 : 0), radius: 8, y: 4)
-                        .offset(x: lifted ? grab?.x ?? 0 : Double(i) * slot)
-                        .animation(lifted || calm ? nil : Theme.ease, value: i)
-                        .zIndex(lifted ? 1 : 0)
-                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("order"))
-                            .updating($grab) { v, state, _ in state = Grab(id: id, x: left(v, slot)) }
-                            .onChanged { v in
-                                guard let now = ids.firstIndex(of: id) else { return }
-                                let to = min(max(Int(((left(v, slot) + width / 2) / slot).rounded(.down)), 0), ids.count - 1)
-                                if to != now { move(now, to) }
-                            })
-                        .accessibilityElement()
-                        .accessibilityLabel(tr("{0}번째 장면", i + 1))
-                        .accessibilityActions {
-                            if i > 0 { Button(tr("{0}번째를 앞으로", i + 1)) { move(i, i - 1) } }
-                            if i < ids.count - 1 { Button(tr("{0}번째를 뒤로", i + 1)) { move(i, i + 1) } }
-                        }
-                }
-            }
-            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
-            .coordinateSpace(.named("order"))
-        }
-        .frame(height: 64)
-        .sensoryFeedback(trigger: ids) { old, new in old.count == new.count ? .selection : nil }
-    }
-
-    /// 끌고 있는 장면의 왼쪽 끝. 집은 자리는 움직이기 시작한 위치로 안다.
-    private func left(_ v: DragGesture.Value, _ slot: Double) -> Double { (v.startLocation.x / slot).rounded(.down) * slot + v.translation.width }
-
-    private func card(_ i: Int, width: Double) -> some View {
-        Color.clear.frame(width: width, height: 64)
-            .overlay { thumb(i).frame(width: 48, height: 64) }
-            .overlay(alignment: .bottomLeading) { Text("\(i + 1)").font(.footnote.weight(.semibold)).monospacedDigit().shadow(radius: 2).padding(4) }
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .clipShape(.rect(cornerRadius: 8))
-            .contentShape(.rect)
     }
 }
 

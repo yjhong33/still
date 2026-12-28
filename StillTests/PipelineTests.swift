@@ -300,6 +300,12 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(model.projects.count, 2)
         await model.open(model.projects[0])
         XCTAssertEqual(model.shots.count, 2)
+        // 끌어서 순서를 바꾸면 고른 장면이 따라가고, 실행 취소는 한 번에 되돌린다
+        let order = model.shots.map(\.id)
+        model.move(from: 0, to: 1); model.commit()
+        XCTAssertEqual(model.shots.map(\.id), order.reversed()); XCTAssertEqual(model.selected, 1)
+        model.undo(); XCTAssertEqual(model.shots.map(\.id), order)
+        model.selected = 0
         model.screen = .home
         let clip = try XCTUnwrap(model.clips["a.mp4"])
         for i in 0..<2 {
@@ -348,6 +354,7 @@ final class PipelineTests: XCTestCase {
         let rows = UIHostingController(rootView: VStack(alignment: .leading, spacing: 24) {
             ForEach([2, 6, 10], id: \.self) { n in
                 OrderRow(ids: (0..<n).map(String.init)) { i in Color(hue: Double(i) / 10, saturation: 0.5, brightness: 0.6) } move: { _, _ in }
+                OrderRow(ids: (0..<n).map(String.init), height: 56, selected: 1) { i in Color(hue: Double(i) / 10, saturation: 0.5, brightness: 0.6) } move: { _, _ in } pick: { _ in }
             }
         }.padding(16).frame(width: 375).background(Theme.background).foregroundStyle(Theme.ink))
         let board = UIWindow(windowScene: scene)
