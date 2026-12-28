@@ -55,4 +55,4 @@ Live Photo를 이어 붙이는 iPhone 앱입니다. 컬러 영상이 움직이�
 
 `Still/demo.mp4`는 Still을 위해 새로 그린 카툰입니다. 다른 사람의 그림, 사진, 영상을 쓰지 않았고 실제 인물도 아닙니다. 그림은 모두 `docs/demo/cartoon.js`에 있고, `node docs/demo/make.js Still/demo.mp4`로 다시 만들 수 있습니다. 앱의 실제 화면이 아니라 연출을 설명하는 그림입니다.
 
-App Store 등록 내용은 [docs/APP_STORE.md](docs/APP_STORE.md), 개인정보 처리방침은 [PRIVACY.md](PRIVACY.md), 지원 안내는 [SUPPORT.md](SUPPORT.md)에 있습니다.
+App Store 등록 내용은 [docs/APP_STORE.md](docs/APP_STORE.md), 개인정보 처리방침은 [PRIVACY.md](PRIVACY.md), 지원 안내는 [SUPPORT.md](SUPPORT.md), 외부 테스트 순서는 [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md)에 있습니다.

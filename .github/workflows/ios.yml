@@ -51,3 +51,26 @@ jobs:
           name: screens-${{ matrix.os }}
           path: screens
           if-no-files-found: ignore
+  # App Store에 올릴 때와 같은 배포용 빌드. 서명만 빼고 만들어 필요한 파일이 들어갔는지 본다.
+  release:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Still.xcodeproj -scheme Still -destination "generic/platform=iOS" -archivePath Still.xcarchive CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning:|\*\* "
+      - name: Contents
+        run: |
+          A=Still.xcarchive/Products/Applications/Still.app
+          python3 - "$A" <<'PY'
+          import plistlib,sys,os
+          a=sys.argv[1]; p=plistlib.load(open(a+'/Info.plist','rb'))
+          for k in ['CFBundleShortVersionString','CFBundleVersion','CFBundleIdentifier','CFBundleDisplayName','MinimumOSVersion','DTSDKName','UIDeviceFamily','ITSAppUsesNonExemptEncryption','CFBundleIcons']: print('DIAG',k,p.get(k))
+          assert p['ITSAppUsesNonExemptEncryption'] is False and p['UIDeviceFamily']==[1] and p.get('CFBundleIcons')
+          assert p['NSPhotoLibraryUsageDescription'] and p['NSPhotoLibraryAddUsageDescription']
+          for f in ['PrivacyInfo.xcprivacy','demo.mp4','Assets.car','ko.lproj/InfoPlist.strings','en.lproj/InfoPlist.strings']: assert os.path.exists(a+'/'+f),f
+          assert not p.get('CFBundleSupportedPlatforms')==['iPhoneSimulator']
+          PY
+          echo "DIAG 크기 $(du -sh $A | cut -f1)"
