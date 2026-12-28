@@ -16,8 +16,8 @@ struct PickerView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(model.isAppending ? "장면 추가" : "Live Photo 고르기").font(.headline).accessibilityAddTraits(.isHeader)
-                HStack { IconButton("chevron.left", "뒤로") { model.screen = back }; Spacer() }
+                Text(model.isAppending ? tr("장면 추가") : tr("Live Photo 고르기")).font(.headline).accessibilityAddTraits(.isHeader)
+                HStack { IconButton("chevron.left", tr("뒤로")) { model.screen = back }; Spacer() }
             }
             .padding(.horizontal, 4)
             if library.canRead { browser } else if library.status == .notDetermined { Spacer() } else { denied }
@@ -36,24 +36,24 @@ struct PickerView: View {
         HStack(spacing: 0) {
             Button { showsAlbums = true } label: {
                 HStack(spacing: 6) {
-                    Text(library.album?.title ?? "앨범").font(.headline).lineLimit(1)
+                    Text(library.album?.title ?? tr("앨범")).font(.headline).lineLimit(1)
                     Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
                 }
                 .padding(.horizontal, 12).frame(minHeight: 48).contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("앨범 \(library.album?.title ?? "")").accessibilityHint("다른 앨범을 골라요")
+            .accessibilityLabel(tr("앨범 {0}", library.album?.title ?? "")).accessibilityHint(tr("다른 앨범을 골라요"))
             Spacer()
-            Toggle(isOn: $library.onlyLive) { Label("Live만", systemImage: "livephoto").font(.subheadline).frame(minHeight: 36) }
+            Toggle(isOn: $library.onlyLive) { Label(tr("Live만"), systemImage: "livephoto").font(.subheadline).frame(minHeight: 36) }
                 .toggleStyle(.button).padding(.trailing, 12)
         }
         .padding(.leading, 4)
         .sheet(isPresented: $showsAlbums) { AlbumList { showsAlbums = false }.presentationDetents([.medium, .large]) }
         if library.status == .limited {
             HStack {
-                Text("허용한 사진만 보여요").font(.subheadline).foregroundStyle(Theme.soft)
+                Text(tr("허용한 사진만 보여요")).font(.subheadline).foregroundStyle(Theme.soft)
                 Spacer()
-                Button("사진 더 고르기") { presentLimited() }.font(.subheadline).foregroundStyle(Theme.film).frame(minHeight: 48)
+                Button(tr("사진 더 고르기")) { presentLimited() }.font(.subheadline).foregroundStyle(Theme.film).frame(minHeight: 48)
             }
             .padding(.horizontal, 16)
         }
@@ -76,7 +76,7 @@ struct PickerView: View {
     private func cell(_ asset: PHAsset) -> some View {
         let live = asset.mediaSubtypes.contains(.photoLive)
         let order = picks.firstIndex { $0.localIdentifier == asset.localIdentifier }.map { $0 + 1 }
-        let kind = live ? "Live Photo" : asset.mediaType == .video ? "영상" : "사진"
+        let kind = live ? "Live Photo" : asset.mediaType == .video ? tr("영상") : tr("사진")
         return Button { tap(asset, live: live) } label: {
             AssetThumb(asset: asset, images: library.images)
                 .opacity(live ? 1 : 0.32)
@@ -98,14 +98,14 @@ struct PickerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label(asset, kind: kind))
-        .accessibilityValue(order.map { "\($0)번째로 고름" } ?? "")
+        .accessibilityValue(order.map { tr("{0}번째로 고름", $0) } ?? "")
         .accessibilityAddTraits(order == nil ? [] : .isSelected)
     }
 
     private func tap(_ asset: PHAsset, live: Bool) {
-        guard live else { return model.say("움직임이 있는 Live Photo만 쓸 수 있어요") }
+        guard live else { return model.say(tr("움직임이 있는 Live Photo만 쓸 수 있어요")) }
         if let i = picks.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) { picks.remove(at: i) }
-        else if picks.count >= model.room { model.say("장면은 \(AppModel.limit)개까지 이을 수 있어요") }
+        else if picks.count >= model.room { model.say(tr("장면은 {0}개까지 이을 수 있어요", AppModel.limit)) }
         else { picks.append(asset) }
     }
 
@@ -113,15 +113,15 @@ struct PickerView: View {
     private var tray: some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider().overlay(Theme.line)
-            Text(picks.isEmpty ? "이어 붙일 순서대로 눌러 주세요" : "이 순서대로 이어져요").font(.subheadline).foregroundStyle(Theme.soft).padding(.horizontal, 16)
+            Text(picks.isEmpty ? tr("이어 붙일 순서대로 눌러 주세요") : tr("이 순서대로 이어져요")).font(.subheadline).foregroundStyle(Theme.soft).padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(picks.enumerated()), id: \.element.localIdentifier) { i, a in
                         HStack(spacing: 0) {
                             AssetThumb(asset: a, images: library.images).frame(width: 48, height: 64)
                             if picks.count > 1 {
-                                IconButton("arrow.left", "\(i + 1)번째를 앞으로") { picks.swapAt(i, i - 1) }.disabled(i == 0)
-                                IconButton("arrow.right", "\(i + 1)번째를 뒤로") { picks.swapAt(i, i + 1) }.disabled(i == picks.count - 1)
+                                IconButton("arrow.left", tr("{0}번째를 앞으로", i + 1)) { picks.swapAt(i, i - 1) }.disabled(i == 0)
+                                IconButton("arrow.right", tr("{0}번째를 뒤로", i + 1)) { picks.swapAt(i, i + 1) }.disabled(i == picks.count - 1)
                             }
                         }
                         .background(Theme.face).clipShape(.rect(cornerRadius: 10))
@@ -130,7 +130,7 @@ struct PickerView: View {
                 .padding(.horizontal, 16)
             }
             .frame(height: 64)
-            Button(picks.isEmpty ? "Live Photo를 골라 주세요" : model.isAppending ? "\(picks.count)개 추가하기" : "\(picks.count)개 이어 붙이기") { model.add(picks.map { .asset($0) }) }
+            Button(picks.isEmpty ? tr("Live Photo를 골라 주세요") : model.isAppending ? tr("{0}개 추가하기", picks.count) : tr("{0}개 이어 붙이기", picks.count)) { model.add(picks.map { .asset($0) }) }
                 .buttonStyle(MainButton()).disabled(picks.isEmpty).padding(.horizontal, 16).padding(.bottom, 8)
         }
     }
@@ -140,8 +140,8 @@ struct PickerView: View {
     private var empty: some View {
         VStack(spacing: 8) {
             Spacer()
-            Text(library.onlyLive ? "Live Photo가 없어요" : "사진이 없어요").font(.headline)
-            Text(library.onlyLive ? "카메라 앱에서 Live를 켜고 찍은 사진이 여기에 나와요." : "사진을 찍으면 여기에 나와요.")
+            Text(library.onlyLive ? tr("Live Photo가 없어요") : tr("사진이 없어요")).font(.headline)
+            Text(library.onlyLive ? tr("카메라 앱에서 Live를 켜고 찍은 사진이 여기에 나와요.") : tr("사진을 찍으면 여기에 나와요."))
                 .font(.subheadline).foregroundStyle(Theme.soft).multilineTextAlignment(.center)
             Spacer()
         }
@@ -151,11 +151,11 @@ struct PickerView: View {
     private var denied: some View {
         VStack(spacing: 8) {
             Spacer()
-            Text("사진 접근이 꺼져 있어요").font(.headline)
-            Text("허용하지 않아도 iPhone 기본 선택기로 Live Photo를 고를 수 있어요.").font(.subheadline).foregroundStyle(Theme.soft).multilineTextAlignment(.center)
+            Text(tr("사진 접근이 꺼져 있어요")).font(.headline)
+            Text(tr("허용하지 않아도 iPhone 기본 선택기로 Live Photo를 고를 수 있어요.")).font(.subheadline).foregroundStyle(Theme.soft).multilineTextAlignment(.center)
             Spacer()
-            Button("기본 선택기로 고르기") { usesSystemPicker = true }.buttonStyle(MainButton())
-            Button("설정에서 허용하기") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(QuietButton())
+            Button(tr("기본 선택기로 고르기")) { usesSystemPicker = true }.buttonStyle(MainButton())
+            Button(tr("설정에서 허용하기")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(QuietButton())
         }
         .padding(.horizontal, 16)
     }
@@ -168,7 +168,7 @@ struct PickerView: View {
 
     private func label(_ a: PHAsset, kind: String) -> String {
         guard let d = a.creationDate else { return kind }
-        return kind + ", " + d.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(Locale(identifier: "ko_KR")))
+        return kind + ", " + d.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(Language.locale))
     }
 }
 
@@ -181,8 +181,8 @@ struct AlbumList: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text("앨범").font(.headline).accessibilityAddTraits(.isHeader)
-                HStack { Spacer(); IconButton("xmark", "닫기", action: close) }
+                Text(tr("앨범")).font(.headline).accessibilityAddTraits(.isHeader)
+                HStack { Spacer(); IconButton("xmark", tr("닫기"), action: close) }
             }
             .padding(.top, 8).padding(.horizontal, 4)
             ScrollView {
@@ -191,11 +191,11 @@ struct AlbumList: View {
                         Button { library.open(album); close() } label: { row(album) }
                             .buttonStyle(.plain)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(album.title), \(album.count)개")
+                            .accessibilityLabel(tr("{0}, {1}개", album.title, album.count))
                             .accessibilityAddTraits(album.id == library.album?.id ? [.isButton, .isSelected] : .isButton)
                     }
                     if library.onlyLive {
-                        Text("Live Photo가 있는 앨범만 보여요").font(.footnote).foregroundStyle(Theme.soft).padding(.vertical, 16)
+                        Text(tr("Live Photo가 있는 앨범만 보여요")).font(.footnote).foregroundStyle(Theme.soft).padding(.vertical, 16)
                     }
                 }
                 .padding(.horizontal, 16)

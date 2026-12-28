@@ -64,7 +64,7 @@ final class Library: NSObject, PHPhotoLibraryChangeObserver {
         let o = PHFetchOptions()
         o.predicate = onlyLive ? NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoLive.rawValue) : nil
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        return Album(id: c.localIdentifier, title: c.localizedTitle ?? "이름 없는 앨범", assets: PHAsset.fetchAssets(in: c, options: o))
+        return Album(id: c.localIdentifier, title: c.localizedTitle ?? tr("이름 없는 앨범"), assets: PHAsset.fetchAssets(in: c, options: o))
     }
 
     private nonisolated static func recents(_ onlyLive: Bool) -> Album? {

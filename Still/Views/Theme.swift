@@ -112,7 +112,7 @@ struct ToastView: View {
             Text(toast.text).font(.subheadline)
             Spacer(minLength: 8)
             if toast.undo {
-                Button("되돌리기") { model.undo(); model.hideToast() }
+                Button(tr("되돌리기")) { model.undo(); model.hideToast() }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.film).frame(minHeight: 48)
             }
         }
@@ -147,12 +147,12 @@ struct ImportSheet: View {
     let job: AppModel.ImportJob
     var body: some View {
         BottomSheet {
-            Text(job.fromCloud ? "iCloud에서 받고 있어요" : "Live Photo를 가져오고 있어요").font(.headline)
-            Text("\(job.count)개 중 \(job.index + 1)번째").font(.subheadline).foregroundStyle(Theme.soft).monospacedDigit()
+            Text(job.fromCloud ? tr("iCloud에서 받고 있어요") : tr("Live Photo를 가져오고 있어요")).font(.headline)
+            Text(tr("{0}개 중 {1}번째", job.count, job.index + 1)).font(.subheadline).foregroundStyle(Theme.soft).monospacedDigit()
             ProgressView(value: min((Double(job.index) + job.fraction) / Double(job.count), 1)).tint(Theme.film)
-            Button("취소") { model.cancelImport() }.buttonStyle(QuietButton())
+            Button(tr("취소")) { model.cancelImport() }.buttonStyle(QuietButton())
         }
     }
 }
 
-func seconds(_ frames: Int) -> String { String(format: "%.1f초", Double(frames) / Double(fps)) }
+func seconds(_ frames: Int) -> String { tr("{0}초", String(format: "%.1f", Double(frames) / Double(fps))) }

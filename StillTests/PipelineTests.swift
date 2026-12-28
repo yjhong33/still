@@ -191,14 +191,29 @@ final class PipelineTests: XCTestCase {
         let shot = Shot(clip: url.lastPathComponent, frames: 60)
         try JSONEncoder().encode([shot, Shot(clip: "gone.mov", frames: 60)]).write(to: folder.appending(path: "project.json"))
         let model = AppModel(folder: folder)
-        await model.restore()
+        model.restore()
+        XCTAssertEqual(model.projects.count, 1)
+        await model.open(model.projects[0])
         XCTAssertEqual(model.shots, [shot], "영상이 사라진 장면은 빠진다")
+        XCTAssertEqual(model.screen, .edit)
         model.shot.tone = .deep; model.commit()
         model.undo(); XCTAssertEqual(model.shot.tone, .plain)
         model.redo(); XCTAssertEqual(model.shot.tone, .deep)
+        model.markExported(); XCTAssertEqual(model.projects[0].progress, .saved)
+        model.rename(model.projects[0], to: " 겨울 ")
         let again = AppModel(folder: folder)
-        await again.restore()
+        again.restore()
+        XCTAssertEqual(again.projects[0].name, "겨울")
+        await again.open(again.projects[0])
         XCTAssertEqual(again.shot.tone, .deep)
+        again.delete(again.projects[0])
+        XCTAssertTrue(again.shots.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "지운 편집의 복사본도 지운다")
+    }
+
+    func testAppHasBothLanguages() {
+        XCTAssertTrue(Set(Bundle.main.localizations).isSuperset(of: ["ko", "en"]), "\(Bundle.main.localizations)")
+        for l in ["ko", "en"] { XCTAssertNotNil(Bundle.main.path(forResource: "InfoPlist", ofType: "strings", inDirectory: nil, forLocalization: l), l) }
     }
 
     /// 화면을 실제로 그려 그림으로 남긴다.
@@ -212,9 +227,18 @@ final class PipelineTests: XCTestCase {
             shots.append(s)
         }
         try JSONEncoder().encode(shots).write(to: folder.appending(path: "project.json"))
+        UserDefaults.standard.set("ko", forKey: Language.key)
+        defer { UserDefaults.standard.removeObject(forKey: Language.key) }
+        // 저장까지 마친 편집 하나를 더 둔다
+        var other = Project(created: Date(timeIntervalSinceNow: -90000), shots: [shots[1]])
+        other.name = "퇴근길"; other.exported = .now
+        try ProjectStore(folder: folder).save(other)
         let model = AppModel(folder: folder)
-        await model.restore()
+        model.restore()
+        XCTAssertEqual(model.projects.count, 2)
+        await model.open(model.projects[0])
         XCTAssertEqual(model.shots.count, 2)
+        model.screen = .home
         let clip = try XCTUnwrap(model.clips["a.mp4"])
         for i in 0..<2 {
             let t0 = Date()
@@ -234,7 +258,9 @@ final class PipelineTests: XCTestCase {
             attach(UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }, name)
             w.isHidden = true
         }
-        try await shoot("1-home", wait: 2)
+        try await shoot("1-home", wait: 6)
+        model.screen = .projects; try await shoot("1-projects")
+        model.screen = .settings; try await shoot("1-settings", wait: 2)
         model.screen = .edit
         for t in Tool.allCases { model.tool = t; try await shoot("2-edit-\(t)") }
         model.tool = .edit
@@ -252,5 +278,10 @@ final class PipelineTests: XCTestCase {
         try await shoot("8-preview-plays", wait: 8) { model.tool = .preview }
         model.screen = .play
         try await shoot("5-play", wait: 14)
+        UserDefaults.standard.set("en", forKey: Language.key)
+        model.screen = .home; try await shoot("9-en-home", CGSize(width: 375, height: 667), wait: 3)
+        model.screen = .settings; try await shoot("9-en-settings", wait: 2)
+        model.screen = .edit; model.tool = .focus; try await shoot("9-en-edit", wait: 3)
+        try await shoot("9-en-large", nil, .accessibility2, wait: 2)
     }
 }

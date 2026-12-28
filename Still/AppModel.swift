@@ -2,10 +2,18 @@ import Observation
 import Photos
 import SwiftUI
 
-enum Screen { case home, pick, edit, play }
+enum Screen { case home, projects, settings, pick, edit, play }
 
 enum Tool: String, CaseIterable, Identifiable {
-    case edit = "편집", focus = "포커스", preview = "미리보기", tone = "톤"
+    case edit, focus, preview, tone
+    var name: String {
+        switch self {
+        case .edit: tr("편집")
+        case .focus: tr("포커스")
+        case .preview: tr("미리보기")
+        case .tone: tr("톤")
+        }
+    }
     var id: Self { self }
     var icon: String {
         switch self {
@@ -44,6 +52,9 @@ final class AppModel {
     private(set) var importing: ImportJob?
     private(set) var clips: [String: Clip] = [:]
     private(set) var isAppending = false
+    /// 최근에 고친 순서
+    private(set) var projects: [Project] = []
+    private(set) var current: UUID?
     let library = Library()
 
     private var history = History<[Shot]>([])
@@ -51,10 +62,12 @@ final class AppModel {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var captures: [String: CGImage] = [:]
     @ObservationIgnored private let folder: URL
-    @ObservationIgnored private var project: URL { folder.appending(path: "project.json") }
+    @ObservationIgnored private let store: ProjectStore
+    @ObservationIgnored private var covers: [UUID: (shot: Shot, image: CGImage)] = [:]
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "Still")) {
         self.folder = folder
+        store = ProjectStore(folder: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
@@ -69,17 +82,62 @@ final class AppModel {
 
     // MARK: 저장과 복원
 
-    func restore() async {
-        guard shots.isEmpty, let data = try? Data(contentsOf: project),
-              let saved = try? JSONDecoder().decode([Shot].self, from: data) else { return prune() }
+    func restore() { if projects.isEmpty { projects = store.load() } }
+
+    /// 저장해 둔 편집을 다시 연다. 영상이 사라진 장면은 뺀다.
+    func open(_ p: Project) async {
+        if p.id == current, !shots.isEmpty { return screen = .edit }
         var usable: [Shot] = []
-        for s in saved {
-            if await open(s.clip) != nil { usable.append(s) }
-        }
-        guard shots.isEmpty else { return }
-        shots = usable
-        history = History(usable)
-        prune()
+        for s in p.shots { if await open(s.clip) != nil { usable.append(s) } }
+        guard !usable.isEmpty else { return say(tr("이 편집의 영상을 찾지 못했어요")) }
+        begin(p.id, usable)
+        tool = .edit
+        screen = .edit
+    }
+
+    private func begin(_ id: UUID, _ value: [Shot]) {
+        current = id
+        shots = value
+        selected = 0
+        history = History(value)
+    }
+
+    func rename(_ p: Project, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        change(p.id) { $0.name = name.isEmpty ? nil : name }
+    }
+
+    func delete(_ p: Project) {
+        projects.removeAll { $0.id == p.id }
+        store.delete(p, others: projects)
+        covers[p.id] = nil
+        for s in p.shots { clips[s.clip] = nil }
+        if current == p.id { current = nil; shots = []; selected = 0; history = History([]) }
+        say(tr("편집을 지웠어요"))
+    }
+
+    /// 완성한 영상을 사진 앱에 저장했을 때
+    func markExported() { if let current { change(current) { $0.exported = .now } } }
+
+    private func change(_ id: UUID, _ edit: (inout Project) -> Void) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        edit(&projects[i])
+        write(projects[i])
+        projects.sort { $0.edited > $1.edited }
+    }
+
+    private func write(_ p: Project) {
+        do { try store.save(p) } catch { say(tr("편집을 저장하지 못했어요. 저장 공간을 확인해 주세요")) }
+    }
+
+    /// 첫 장면이 멈춘 모습
+    func cover(_ p: Project) async -> CGImage? {
+        guard let s = p.shots.first else { return nil }
+        if let c = covers[p.id], c.shot == s { return c.image }
+        guard let clip = await open(s.clip), let raw = try? await clip.image(at: s.end) else { return nil }
+        let made = await Task.detached(priority: .userInitiated) { Renderer.still(s, capture: raw, withPrint: true, size: CGSize(width: 270, height: 480)) }.value
+        if let made { covers[p.id] = (s, made) }
+        return made
     }
 
     @discardableResult
@@ -90,16 +148,9 @@ final class AppModel {
         return c
     }
 
-    /// 어느 장면에도 쓰이지 않는 영상 복사본을 지운다. 실행 취소가 비어 있는 시작 시점에만 한다.
-    private func prune() {
-        let used = Set(shots.map(\.clip) + ["project.json"])
-        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where !used.contains(f.lastPathComponent) {
-            try? FileManager.default.removeItem(at: f)
-        }
-    }
-
     private func save() {
-        do { try JSONEncoder().encode(shots).write(to: project, options: .atomic) } catch { say("편집을 저장하지 못했어요. 저장 공간을 확인해 주세요") }
+        guard let current else { return }
+        change(current) { $0.shots = shots; $0.edited = .now }
     }
 
     // MARK: 편집
@@ -129,20 +180,20 @@ final class AppModel {
         shots.remove(at: selected)
         selected = min(selected, shots.count - 1)
         commit()
-        say("장면을 뺐어요", undo: true)
+        say(tr("장면을 뺐어요"), undo: true)
     }
 
     func resetSelected() {
         let old = shot
         shot = Shot(id: old.id, clip: old.clip, frames: old.frames)
         commit()
-        say("이 장면을 기본값으로 돌렸어요", undo: true)
+        say(tr("이 장면을 기본값으로 돌렸어요"), undo: true)
     }
 
     func matchTone() {
         for i in shots.indices { shots[i].tone = shot.tone; shots[i].border = shot.border }
         commit()
-        say("모든 장면에 적용했어요", undo: true)
+        say(tr("모든 장면에 적용했어요"), undo: true)
     }
 
     /// 멈추는 프레임. 배경과 사진이 함께 쓰는 한 장이다.
@@ -196,14 +247,21 @@ final class AppModel {
             }
             importing = nil
             importTask = nil
-            if Task.isCancelled { return say("가져오기를 취소했어요") }
-            let lost = offline > 0 ? "iCloud에서 \(offline)개를 받지 못했어요. 연결을 확인해 주세요"
-                : noMotion > 0 ? "움직임이 없는 사진 \(noMotion)개는 뺐어요"
-                : broken > 0 ? "\(broken)개는 읽지 못했어요" : nil
-            guard !made.isEmpty else { return say(lost ?? "가져오지 못했어요") }
-            selected = isAppending ? shots.count : 0
-            shots = (isAppending ? shots : []) + made
-            commit()
+            if Task.isCancelled { return say(tr("가져오기를 취소했어요")) }
+            let lost = offline > 0 ? tr("iCloud에서 {0}개를 받지 못했어요. 연결을 확인해 주세요", offline)
+                : noMotion > 0 ? tr("움직임이 없는 사진 {0}개는 뺐어요", noMotion)
+                : broken > 0 ? tr("{0}개는 읽지 못했어요", broken) : nil
+            guard !made.isEmpty else { return say(lost ?? tr("가져오지 못했어요")) }
+            if isAppending {
+                selected = shots.count
+                shots += made
+                commit()
+            } else {
+                let p = Project(shots: made)
+                projects.insert(p, at: 0)
+                write(p)
+                begin(p.id, made)
+            }
             tool = .focus
             screen = .edit
             if let lost { say(lost) }

@@ -14,13 +14,13 @@ struct EditorView: View {
     private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                IconButton("chevron.left", "처음 화면으로") { model.screen = .home }
+                IconButton("chevron.left", tr("처음 화면으로")) { model.screen = .home }
                 Spacer()
-                IconButton("arrow.uturn.backward", "실행 취소") { model.undo() }.disabled(!model.canUndo)
-                IconButton("arrow.uturn.forward", "다시 실행") { model.redo() }.disabled(!model.canRedo)
-                IconButton("arrow.counterclockwise", "이 장면 기본값으로") { model.resetSelected() }
+                IconButton("arrow.uturn.backward", tr("실행 취소")) { model.undo() }.disabled(!model.canUndo)
+                IconButton("arrow.uturn.forward", tr("다시 실행")) { model.redo() }.disabled(!model.canRedo)
+                IconButton("arrow.counterclockwise", tr("이 장면 기본값으로")) { model.resetSelected() }
                 Spacer()
-                Button("이어보기") { model.commit(); model.screen = .play }.buttonStyle(MainButton(compact: true)).padding(.trailing, 8)
+                Button(tr("저장")) { model.commit(); model.screen = .play }.buttonStyle(MainButton(compact: true)).padding(.trailing, 8)
             }
             .padding(.leading, 4)
             Preview(film: film, peek: peek, toggle: togglePlay, stop: stop)
@@ -48,7 +48,7 @@ struct EditorView: View {
                 Button { model.tool = t } label: {
                     VStack(spacing: 4) {
                         Image(systemName: t.icon).font(.system(size: 19)).frame(height: 22)
-                        Text(t.rawValue).font(.footnote).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(t.name).font(.footnote).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .foregroundStyle(model.tool == t ? Theme.film : Theme.soft)
@@ -73,7 +73,7 @@ struct EditorView: View {
         building = Task {
             defer { if !Task.isCancelled { building = nil } }
             guard let made = try? await Film.make([shot], clips: clips, size: CGSize(width: 720, height: 1280)) else {
-                if !Task.isCancelled { model.say("미리보기를 만들지 못했어요") }
+                if !Task.isCancelled { model.say(tr("미리보기를 만들지 못했어요")) }
                 return
             }
             guard !Task.isCancelled else { return }
@@ -145,17 +145,17 @@ private struct Preview: View {
         .aspectRatio(9 / 16, contentMode: .fit)
         .task(id: Key(shot: shot, tool: model.tool, peek: peek, moving: origin != nil)) { await draw() }
         .accessibilityElement()
-        .accessibilityLabel("장면 미리보기")
-        .accessibilityValue(film.isPlaying ? "재생 중" : "")
-        .accessibilityHint("두 번 탭하면 재생하거나 멈춰요")
+        .accessibilityLabel(tr("장면 미리보기"))
+        .accessibilityValue(film.isPlaying ? tr("재생 중") : "")
+        .accessibilityHint(tr("두 번 탭하면 재생하거나 멈춰요"))
         .accessibilityAction { toggle() }
     }
 
     private var hint: String? {
-        if peek != nil { return peek == shot.end ? "여기서 멈추고 사진이 돼요" : "여기부터" }
+        if peek != nil { return peek == shot.end ? tr("여기서 멈추고 사진이 돼요") : tr("여기부터") }
         return switch model.tool {
-        case .edit: knowsEdit ? nil : "끌어서 이동, 벌려서 확대"
-        case .focus: knowsFocus ? nil : "모서리로 크기, 벌려서 확대"
+        case .edit: knowsEdit ? nil : tr("끌어서 이동, 벌려서 확대")
+        case .focus: knowsFocus ? nil : tr("모서리로 크기, 벌려서 확대")
         default: nil
         }
     }
@@ -263,19 +263,19 @@ private struct SceneStrip: View {
                     ForEach(Array(model.shots.enumerated()), id: \.element.id) { i, s in
                         Button { model.selected = i } label: { SceneThumb(shot: s, number: i + 1, isSelected: i == model.selected) }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("\(i + 1)번째 장면")
+                            .accessibilityLabel(tr("{0}번째 장면", i + 1))
                             .accessibilityAddTraits(i == model.selected ? .isSelected : [])
                     }
                     if model.shots.count < AppModel.limit {
                         Button { model.pick(appending: true) } label: { Image(systemName: "plus").frame(width: 48, height: 56).background(Theme.face, in: .rect(cornerRadius: 8)) }
-                            .buttonStyle(.plain).accessibilityLabel("장면 추가")
+                            .buttonStyle(.plain).accessibilityLabel(tr("장면 추가"))
                     }
                 }
                 .padding(4)
             }
-            IconButton("arrow.left", "장면을 앞으로") { model.move(by: -1) }.disabled(model.selected == 0)
-            IconButton("arrow.right", "장면을 뒤로") { model.move(by: 1) }.disabled(model.selected >= model.shots.count - 1)
-            IconButton("trash", "장면 빼기") { model.removeSelected() }.disabled(model.shots.count < 2)
+            IconButton("arrow.left", tr("장면을 앞으로")) { model.move(by: -1) }.disabled(model.selected == 0)
+            IconButton("arrow.right", tr("장면을 뒤로")) { model.move(by: 1) }.disabled(model.selected >= model.shots.count - 1)
+            IconButton("trash", tr("장면 빼기")) { model.removeSelected() }.disabled(model.shots.count < 2)
         }
         .padding(.leading, 12).padding(.trailing, 4)
         .frame(height: 68)

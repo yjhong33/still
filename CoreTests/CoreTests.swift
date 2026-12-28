@@ -162,6 +162,79 @@ final class CoreTests: XCTestCase {
         _ = ToneCurve(histogram: [Int](repeating: 0, count: 256)).table(.deep)
     }
 
+    // MARK: 편집 여러 개 저장
+
+    private func store() throws -> ProjectStore {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return ProjectStore(folder: folder)
+    }
+    private func names(_ s: ProjectStore) throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: s.folder.path)) }
+
+    func testProjectsAreKeptSeparately() throws {
+        let s = try store()
+        for n in ["a.mov", "b.mov", "lost.mov"] { try Data("x".utf8).write(to: s.folder.appendingPathComponent(n)) }
+        let a = Project(created: Date(timeIntervalSince1970: 100), shots: [Shot(clip: "a.mov", frames: 75)])
+        var b = Project(created: Date(timeIntervalSince1970: 200), shots: [Shot(clip: "b.mov", frames: 75)])
+        b.name = "여행"
+        try s.save(a); try s.save(b)
+        XCTAssertEqual(s.load(), [b, a])
+        XCTAssertEqual(try names(s), ["a.mov", "b.mov", "projects"], "쓰지 않는 복사본만 지운다")
+        s.delete(b, others: [a])
+        XCTAssertEqual(s.load(), [a]); XCTAssertEqual(try names(s), ["a.mov", "projects"])
+    }
+
+    /// 편집이 하나뿐이던 버전에서 올라와도 하던 편집과 영상이 남는다.
+    func testMovesSingleProjectIntoList() throws {
+        let s = try store(), shots = [Shot(clip: "a.mov", frames: 75), Shot(clip: "b.mov", frames: 60)]
+        for n in ["a.mov", "b.mov"] { try Data("x".utf8).write(to: s.folder.appendingPathComponent(n)) }
+        try JSONEncoder().encode(shots).write(to: s.folder.appendingPathComponent("project.json"))
+        let first = s.load()
+        XCTAssertEqual(first.map(\.shots), [shots]); XCTAssertEqual(s.load(), first)
+        XCTAssertEqual(try names(s), ["a.mov", "b.mov", "projects"])
+    }
+
+    func testUnreadableProjectNeverLosesClips() throws {
+        let s = try store()
+        try s.save(Project(shots: [shot()]))
+        try Data("{".utf8).write(to: s.folder.appendingPathComponent("projects/broken.json"))
+        try Data("x".utf8).write(to: s.folder.appendingPathComponent("maybe.mov"))
+        XCTAssertEqual(s.load().count, 1); XCTAssertTrue(try names(s).contains("maybe.mov"))
+    }
+
+    func testProgress() {
+        var p = Project(created: Date(timeIntervalSince1970: 100), shots: [])
+        XCTAssertEqual(p.progress, .editing)
+        p.exported = Date(timeIntervalSince1970: 150); XCTAssertEqual(p.progress, .saved)
+        p.edited = Date(timeIntervalSince1970: 200); XCTAssertEqual(p.progress, .changedAfterSaving)
+    }
+
+    // MARK: 영어
+
+    /// 화면의 모든 한국어 문구가 tr()을 거치고, 영어가 있고, 넣는 값의 자리가 같아야 한다.
+    func testEveryPhraseHasEnglish() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Still")
+        let quoted = try NSRegularExpression(pattern: "(tr\\()?\"([^\"]*)\"")
+        var used: Set<String> = []
+        for case let url as URL in FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)! where url.pathExtension == "swift" && url.lastPathComponent != "English.swift" {
+            for line in try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n") where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                let text = line as NSString
+                for m in quoted.matches(in: line, range: NSRange(location: 0, length: text.length)) {
+                    let phrase = text.substring(with: m.range(at: 2))
+                    if m.range(at: 1).location != NSNotFound { used.insert(phrase) }
+                    else if phrase != "한국어" { XCTAssertNil(phrase.range(of: "[가-힣]", options: .regularExpression), "tr() 없음: \(phrase)") }
+                }
+            }
+        }
+        XCTAssertGreaterThan(used.count, 100)
+        XCTAssertEqual(used.subtracting(english.keys), [], "영어 없음"); XCTAssertEqual(Set(english.keys).subtracting(used), [], "쓰지 않음")
+        for (k, v) in english {
+            XCTAssertNil(v.range(of: "[가-힣]", options: .regularExpression), k)
+            for i in 0..<3 { XCTAssertEqual(k.contains("{\(i)}"), v.contains("{\(i)}"), k) }
+        }
+    }
+
     func testHistory() {
         var h = History(1, limit: 3)
         XCTAssertFalse(h.commit(1)); h.commit(2); h.commit(3)

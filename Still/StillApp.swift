@@ -14,7 +14,7 @@ struct StillApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .task { await model.restore() }
+                .task { model.restore() }
         }
     }
 }
@@ -22,17 +22,22 @@ struct StillApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var calm
+    @AppStorage(Language.key) private var language = Language.system.rawValue
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
             switch model.screen {
             case .home: HomeView()
+            case .projects: ProjectsView()
+            case .settings: SettingsView()
             case .pick: PickerView()
             case .edit: EditorView()
             case .play: PlayView()
             }
         }
+        .id(language)
+        .environment(\.locale, Language.locale)
         .overlay { if let job = model.importing { ImportSheet(job: job) } }
         .overlay(alignment: .top) { if let toast = model.toast { ToastView(toast: toast) } }
         .animation(calm ? nil : Theme.ease, value: model.screen)

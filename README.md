@@ -21,6 +21,8 @@ Live Photo를 이어 붙이는 iPhone 앱입니다. 컬러 영상이 움직이�
 
 `git pull` 후 Xcode에서 ▶를 누릅니다. 앱을 지우지 않으면 편집 내용이 유지됩니다.
 
+편집은 여러 개가 각각 저장됩니다. 화면 문구는 한국어와 영어가 있고, 앱의 설정에서 바꿀 수 있습니다.
+
 ## 구조
 
 | 위치 | 하는 일 |
@@ -51,4 +53,4 @@ Live Photo를 이어 붙이는 iPhone 앱입니다. 컬러 영상이 움직이�
 
 ## 예시 영상
 
-`Still/demo.mp4`는 Intel IoT DevKit [sample-videos](https://github.com/intel-iot-devkit/sample-videos)의 `driver-action-recognition.mp4`(CC BY 4.0)를 9:16으로 자르고 일부를 흑백으로 바꾼 것입니다.
+`Still/demo.mp4`는 Intel IoT DevKit [sample-videos](https://github.com/intel-iot-devkit/sample-videos)의 `driver-action-recognition.mp4`(CC BY 4.0)를 9:16으로 자르고 일부를 흑백으로 바꾼 것입니다. CC BY 4.0은 출처를 밝히면 상업적 이용과 재배포를 허용하지만, 영상에 나온 사람의 초상권은 허락 범위에 없습니다. App Store에 올리기 전에 직접 찍은 영상으로 바꾸는 것을 권합니다.
