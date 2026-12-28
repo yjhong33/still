@@ -58,23 +58,35 @@ enum Renderer {
         guard let toned = map.outputImage else { return nil }
 
         // 필름 입자. 밝기를 거의 바꾸지 않을 만큼만 섞는다.
-        let mono = CIFilter.colorMatrix()
-        mono.inputImage = CIFilter.randomGenerator().outputImage
-        let one = CIVector(x: 1, y: 0, z: 0, w: 0)
-        mono.rVector = one
-        mono.gVector = one
-        mono.bVector = one
-        mono.aVector = CIVector(x: 0, y: 0, z: 0, w: 0)
-        mono.biasVector = CIVector(x: 0, y: 0, z: 0, w: 1)
         let mix = CIFilter.dissolveTransition()
         mix.inputImage = toned
-        mix.targetImage = mono.outputImage?.cropped(to: rect)
+        mix.targetImage = grain.cropped(to: rect)
         mix.time = Float(shot.tone.style.grain * 2 / 255)
 
         guard let out = context.createCGImage((mix.outputImage ?? toned).cropped(to: rect), from: rect, format: .RGBA8, colorSpace: sRGB) else { return nil }
         photos.setObject(out, forKey: key)
         return out
     }
+
+    /// 늘 같은 입자. 씨앗을 고정해 미리보기와 저장본의 무늬까지 같게 한다.
+    private static let grain: CIImage = {
+        let n = 512
+        var px = [UInt8](repeating: 255, count: n * n * 4)
+        var seed: UInt32 = 7
+        for i in 0..<(n * n) {
+            seed ^= seed << 13
+            seed ^= seed >> 17
+            seed ^= seed << 5
+            let v = UInt8(truncatingIfNeeded: seed >> 12)
+            px[i * 4] = v
+            px[i * 4 + 1] = v
+            px[i * 4 + 2] = v
+        }
+        let tile = CIFilter.affineTile()
+        tile.inputImage = CIImage(bitmapData: Data(px), bytesPerRow: n * 4, size: CGSize(width: n, height: n), format: .RGBA8, colorSpace: sRGB)
+        tile.transform = .identity
+        return tile.outputImage!
+    }()
 
     private static func strip(_ table: [UInt8]) -> CIImage {
         var px = [UInt8](repeating: 255, count: 256 * 4)

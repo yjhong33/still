@@ -102,13 +102,13 @@ private struct Preview: View {
                 if model.tool == .crop { CropFrame(rect: model.shot.regionRect) }
             }
             .clipShape(.rect(cornerRadius: 12))
-            .overlay {
+            .overlay(alignment: .bottom) {
                 if canPlay && !film.isPlaying && peek == nil {
-                    Image(systemName: "play.fill").font(.title2).padding(18).background(.black.opacity(0.5), in: .circle)
+                    Image(systemName: "play.fill").font(.system(size: 18)).frame(width: 48, height: 48).background(.black.opacity(0.55), in: .circle).padding(10)
                 }
             }
-            .overlay(alignment: .top) {
-                if let hint { Text(hint).font(.footnote).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .capsule).padding(10) }
+            .overlay(alignment: .bottom) {
+                if let hint { Text(hint).font(.footnote).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .capsule).padding(10) }
             }
             .contentShape(.rect)
             .onTapGesture { if canPlay { toggle() } }

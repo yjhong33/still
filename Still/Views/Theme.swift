@@ -67,7 +67,7 @@ struct Segments<Value: Hashable>: View {
         HStack(spacing: 0) {
             ForEach(options, id: \.0) { v, name in
                 Button { choose(v) } label: {
-                    Text(name).font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(name).font(.subheadline).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(v == value ? Theme.ink : Theme.soft)
                         .background(v == value ? Theme.raised : .clear, in: .rect(cornerRadius: 10))

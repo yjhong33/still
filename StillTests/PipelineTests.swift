@@ -139,6 +139,13 @@ final class PipelineTests: XCTestCase {
             return xs.isEmpty ? -1 : Double(xs.reduce(0, +)) / Double(xs.count)
         }
         XCTAssertEqual(bar(0.05), bar(s.printRect.midY), accuracy: 2)
+        // 입자는 보이되 얼굴을 덮지 않을 만큼만. 고른 면에서 밝기 흔들림을 잰다.
+        let photo = try XCTUnwrap(Renderer.photo(s, capture: capture)), q = Pixels(photo, width: photo.width, height: photo.height)
+        let flat = (0..<4000).map { Double(q.at(0.05 + 0.2 * Double($0 % 80) / 80, 0.3 + 0.2 * Double($0 / 80) / 50).g) }
+        let mean = flat.reduce(0, +) / 4000, spread = (flat.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / 4000).squareRoot()
+        print("DIAG 입자", spread, "밝기", mean)
+        XCTAssertGreaterThan(spread, 1)
+        XCTAssertLessThan(spread, 7)
         await attach(UIImage(cgImage: image), "aligned")
     }
 
