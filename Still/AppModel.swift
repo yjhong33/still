@@ -5,14 +5,13 @@ import SwiftUI
 enum Screen { case home, pick, edit, play }
 
 enum Tool: String, CaseIterable, Identifiable {
-    case cut = "순간", view = "화면", crop = "구도", place = "사진", tone = "톤"
+    case edit = "편집", focus = "포커스", preview = "미리보기", tone = "톤"
     var id: Self { self }
     var icon: String {
         switch self {
-        case .cut: "timeline.selection"
-        case .view: "arrow.left.and.right"
-        case .crop: "viewfinder"
-        case .place: "photo"
+        case .edit: "timeline.selection"
+        case .focus: "viewfinder"
+        case .preview: "play.rectangle"
         case .tone: "circle.lefthalf.filled"
         }
     }
@@ -40,7 +39,7 @@ final class AppModel {
     /// 편집 중인 값. 손을 떼면 commit()으로 기록한다.
     var shots: [Shot] = []
     var selected = 0
-    var tool = Tool.cut
+    var tool = Tool.edit
     private(set) var toast: Toast?
     private(set) var importing: ImportJob?
     private(set) var clips: [String: Clip] = [:]
@@ -183,7 +182,7 @@ final class AppModel {
                     let clip = try await Clip(url: url)
                     clips[name] = clip
                     var s = Shot(clip: name, frames: clip.frames)
-                    if let im = await capture(s), let face = await Clip.face(in: im) { s.suggest(face: face, sourceAspect: clip.size.width / clip.size.height) }
+                    if let im = await capture(s), let face = await Clip.face(in: im) { s.suggest(face: face, source: clip.size) }
                     made.append(s)
                 } catch {
                     try? FileManager.default.removeItem(at: url)
@@ -205,7 +204,7 @@ final class AppModel {
             selected = isAppending ? shots.count : 0
             shots = (isAppending ? shots : []) + made
             commit()
-            tool = .crop
+            tool = .focus
             screen = .edit
             if let lost { say(lost) }
         }

@@ -11,21 +11,18 @@ final class ShotInstruction: NSObject, AVVideoCompositionInstructionProtocol, @u
 
     let trackID: CMPersistentTrackID
     let transform: CGAffineTransform
-    let pan: Double
+    let framing: Framing
     let overlay: CIImage
     let appears: CMTime
-    /// '살짝 줄며 등장'을 켰을 때의 중심(0~1, 위가 원점)과 시작 배율
-    let settle: (center: CGPoint, from: Double)?
 
     init(range: CMTimeRange, trackID: CMPersistentTrackID, transform: CGAffineTransform, shot: Shot, overlay: CGImage) {
         timeRange = range
         self.trackID = trackID
         requiredSourceTrackIDs = [NSNumber(value: trackID)]
         self.transform = transform
-        pan = shot.pan
+        framing = shot.framing
         self.overlay = CIImage(cgImage: overlay)
         appears = range.start + CMTime(value: CMTimeValue(shot.playing), timescale: CMTimeScale(fps))
-        settle = shot.placement.settle ? (CGPoint(x: shot.printRect.midX, y: shot.printRect.midY), 1 / shot.placement.scale) : nil
     }
 
     /// 화면 크기 size에 맞춘 사진 층. 아직 뜨기 전이면 nil
@@ -34,14 +31,6 @@ final class ShotInstruction: NSObject, AVVideoCompositionInstructionProtocol, @u
         var image = overlay
         let fit = size.width / overlay.extent.width
         if fit != 1 { image = image.transformed(by: CGAffineTransform(scaleX: fit, y: fit)) }
-        let f = (time - appears).seconds * Double(fps)
-        if let settle, f < 6 {
-            let u = 1 - pow(1 - f / 6, 3), k = settle.from + (1 - settle.from) * u
-            let x = settle.center.x * size.width, y = (1 - settle.center.y) * size.height
-            image = image.transformed(by: CGAffineTransform(translationX: -x, y: -y)
-                .concatenating(CGAffineTransform(scaleX: k, y: k))
-                .concatenating(CGAffineTransform(translationX: x, y: y)))
-        }
         return image
     }
 }
@@ -75,7 +64,7 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                     return
                 }
                 let size = CGSize(width: CVPixelBufferGetWidth(out), height: CVPixelBufferGetHeight(out))
-                var image = Renderer.background(Renderer.upright(CIImage(cvPixelBuffer: source), step.transform), pan: step.pan, size: size)
+                var image = Renderer.background(Renderer.upright(CIImage(cvPixelBuffer: source), step.transform), framing: step.framing, size: size)
                 if let top = step.layer(at: request.compositionTime, size: size) { image = top.composited(over: image) }
                 Renderer.context.render(image, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: space)
                 request.finish(withComposedVideoFrame: out)
@@ -103,7 +92,7 @@ struct Film: @unchecked Sendable {
                   let track = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Problem.compose }
             let start = CMTime(value: CMTimeValue(at), timescale: CMTimeScale(fps))
             let moving = CMTime(value: CMTimeValue(shot.playing - 1), timescale: CMTimeScale(fps))
-            let still = CMTime(value: CMTimeValue(shot.hold + 1), timescale: CMTimeScale(fps))
+            let still = CMTime(value: CMTimeValue(Shot.hold + 1), timescale: CMTimeScale(fps))
             // 움직이는 구간 뒤에, 마지막 프레임의 아주 짧은 조각을 길게 늘여 배경을 멈춘다.
             try track.insertTimeRange(CMTimeRange(start: Clip.time(shot.start), duration: moving), of: clip.track, at: start)
             let sliver = CMTime(value: 1, timescale: 600)

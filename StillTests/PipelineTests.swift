@@ -98,7 +98,7 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(a.size, CGSize(width: 720, height: 960))
         XCTAssertEqual(a.frames, 30)
         var s = Shot(clip: a.name, frames: a.frames), t = Shot(clip: b.name, frames: b.frames)
-        s.setEnd(19); s.hold = 12; s.pan = 0.3; t.hold = 8; t.border = .contact
+        s.setEnd(19); s.framing.x = 0.3; t.border = .contact
         let film = try await Film.make([s, t], clips: [a.name: a, b.name: b])
         let url = folder.appending(path: "out.mp4")
         try await Exporter.write(film, to: url) { _ in }
@@ -112,16 +112,16 @@ final class PipelineTests: XCTestCase {
 
         let f = try await frames(of: url)
         XCTAssertEqual(f.count, Timeline.total([s, t]))
-        XCTAssertEqual(f.count, 60)
+        XCTAssertEqual(f.count, 58)
         for i in stride(from: 1, to: 17, by: 3) { XCTAssertGreaterThan(f[i].difference(f[i + 3]), 0.5, "움직이는 구간 \(i)") }
-        for i in 21..<32 { XCTAssertLessThan(f[20].difference(f[i]), 0.8, "멈춘 구간 \(i)") }
+        for i in 21..<29 { XCTAssertLessThan(f[20].difference(f[i]), 0.8, "멈춘 구간 \(i)") }
         XCTAssertGreaterThan(f[19].difference(f[20]), 1, "사진이 떠야 한다")
-        for i in 53..<60 { XCTAssertLessThan(f[52].difference(f[i]), 0.8, "둘째 장면의 멈춘 구간 \(i)") }
+        for i in 50..<58 { XCTAssertLessThan(f[49].difference(f[i]), 0.8, "둘째 장면의 멈춘 구간 \(i)") }
         // 위는 붉고 아래는 푸르다: 회전과 위아래가 맞다
         XCTAssertGreaterThan(f[2].at(0.05, 0.1).r, f[2].at(0.05, 0.1).b + 60)
         XCTAssertGreaterThan(f[2].at(0.05, 0.9).b, f[2].at(0.05, 0.9).r + 60)
         // 사진 안은 흑백, 밖은 컬러
-        let c = f[25].at(s.printRect.minX + 0.04, s.printRect.midY)
+        let c = f[25].at(s.focusRect.minX + 0.04, s.focusRect.midY)
         XCTAssertLessThan(max(c.r, c.g, c.b) - min(c.r, c.g, c.b), 14)
         XCTAssertGreaterThan(f[25].at(0.05, 0.1).r, f[25].at(0.05, 0.1).b + 60)
     }
@@ -130,7 +130,7 @@ final class PipelineTests: XCTestCase {
     func testPrintLinesUpWithFrozenBackground() async throws {
         let clip = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
         var s = Shot(clip: clip.name, frames: clip.frames)
-        s.setEnd(29); s.placement.scale = 1; s.border = .none
+        s.setEnd(29); s.border = .none; s.zoomFocus(to: 1 / 0.92) // 배경과 같은 배율
         let capture = try await clip.image(at: s.end)
         let image = try XCTUnwrap(Renderer.still(s, capture: capture, withPrint: true))
         let p = Pixels(image, width: 540, height: 960)
@@ -138,7 +138,7 @@ final class PipelineTests: XCTestCase {
             let xs = (0..<540).filter { let c = p.at((Double($0) + 0.5) / 540, y); return min(c.r, c.g, c.b) > 200 }
             return xs.isEmpty ? -1 : Double(xs.reduce(0, +)) / Double(xs.count)
         }
-        XCTAssertEqual(bar(0.05), bar(s.printRect.midY), accuracy: 2)
+        XCTAssertEqual(bar(0.05), bar(s.focusRect.midY), accuracy: 2)
         // 입자는 보이되 얼굴을 덮지 않을 만큼만. 고른 면에서 밝기 흔들림을 잰다.
         let photo = try XCTUnwrap(Renderer.photo(s, capture: capture)), q = Pixels(photo, width: photo.width, height: photo.height)
         let flat = (0..<4000).map { Double(q.at(0.05 + 0.2 * Double($0 % 80) / 80, 0.3 + 0.2 * Double($0 / 80) / 50).g) }
@@ -155,7 +155,8 @@ final class PipelineTests: XCTestCase {
 
     private func compare(tagged: Bool) async throws {
         let clip = try await Clip(url: movie("a.mov", frames: 24, upright: CGSize(width: 720, height: 960), rotated: true, tagged: tagged))
-        var s = Shot(clip: clip.name, frames: clip.frames); s.hold = 15
+        var s = Shot(clip: clip.name, frames: clip.frames)
+        s.zoomScene(to: 1.4, source: clip.size); s.moveScene(x: 0.05, y: 0.1, source: clip.size); s.zoomFocus(to: 1.5)
         let url = folder.appending(path: "out.mp4"), small = CGSize(width: 540, height: 960)
         let film = try await Film.make([s], clips: [clip.name: clip], size: small)
         try await Exporter.write(film, to: url) { _ in }
@@ -207,7 +208,7 @@ final class PipelineTests: XCTestCase {
         for (name, range, x, y) in [("a.mp4", (0, 50), 0.52, 0.32), ("b.mp4", (112, 172), 0.47, 0.30)] {
             try FileManager.default.copyItem(at: demo, to: folder.appending(path: name))
             var s = Shot(clip: name, frames: try await Clip(url: demo).frames)
-            s.setEnd(range.1); s.setStart(range.0); s.moveRegion(toX: x, y: y)
+            s.setEnd(range.1); s.setStart(range.0); s.moveFocus(toX: x, y: y)
             shots.append(s)
         }
         try JSONEncoder().encode(shots).write(to: folder.appending(path: "project.json"))
@@ -235,9 +236,16 @@ final class PipelineTests: XCTestCase {
         try await shoot("1-home", wait: 2)
         model.screen = .edit
         for t in Tool.allCases { model.tool = t; try await shoot("2-edit-\(t)") }
-        model.tool = .cut
+        model.tool = .edit
         try await shoot("3-small", CGSize(width: 375, height: 667))
         try await shoot("4-large-text", nil, .accessibility2)
+        // 모서리까지 끌고 확대한 포커스와, 확대한 화면
+        model.tool = .focus
+        model.shot.zoomFocus(to: 1.8); model.shot.moveFocus(toX: 1, y: 0)
+        try await shoot("6-focus-corner")
+        model.shot.zoomScene(to: 1.6, source: clip.size); model.shot.moveFocus(toX: 0.5, y: 0.4)
+        model.tool = .edit
+        try await shoot("7-edit-zoomed")
         model.screen = .play
         try await shoot("5-play", wait: 14)
     }

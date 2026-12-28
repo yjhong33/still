@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EditorView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var calm
     @State private var film = FilmPlayer()
     @State private var peek: Int?
     @State private var building: Task<Void, Never>?
@@ -22,22 +23,22 @@ struct EditorView: View {
                 Button("이어보기") { model.commit(); model.screen = .play }.buttonStyle(MainButton(compact: true)).padding(.trailing, 8)
             }
             .padding(.leading, 4)
-            Preview(film: film, peek: peek, toggle: togglePlay)
+            Preview(film: film, peek: peek, toggle: togglePlay, stop: stop)
                 .frame(maxHeight: .infinity)
                 .padding(.vertical, 8)
             SceneStrip()
             Divider().overlay(Theme.line)
             ScrollView {
-                ToolPanel(peek: $peek).padding(.horizontal, 16).padding(.top, 4)
+                ToolPanel(peek: $peek, film: film, togglePlay: togglePlay).padding(.horizontal, 16).padding(.top, 4)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: 164)
+            .frame(height: model.tool == .preview ? 60 : 164)
             tools
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .onChange(of: model.shots) { stop() }
-        .onChange(of: model.selected) { peek = nil; stop() }
-        .onChange(of: model.tool) { peek = nil; stop() }
+        .onChange(of: model.selected) { peek = nil; stop(); playIfPreviewing() }
+        .onChange(of: model.tool) { peek = nil; stop(); playIfPreviewing() }
         .onDisappear { building?.cancel(); film.close() }
     }
 
@@ -62,13 +63,15 @@ struct EditorView: View {
 
     private func stop() { building?.cancel(); building = nil; if film.isReady { film.clear() } }
 
+    private func playIfPreviewing() { if model.tool == .preview && !calm { togglePlay() } }
+
     private func togglePlay() {
         if film.isReady { return film.isPlaying ? stop() : film.play() }
         guard building == nil else { return }
         peek = nil
         let shot = model.shot, clips = model.clips
         building = Task {
-            defer { building = nil }
+            defer { if !Task.isCancelled { building = nil } }
             guard let made = try? await Film.make([shot], clips: clips, size: CGSize(width: 720, height: 1280)) else {
                 if !Task.isCancelled { model.say("미리보기를 만들지 못했어요") }
                 return
@@ -80,107 +83,174 @@ struct EditorView: View {
     }
 }
 
-/// 큰 미리보기. 도구에 따라 직접 끌 수 있다.
+/// 큰 미리보기. 편집에서는 화면 전체를, 포커스에서는 사각형을 끌고 벌려 맞춘다.
 private struct Preview: View {
     @Environment(AppModel.self) private var model
     let film: FilmPlayer
     let peek: Int?
     let toggle: () -> Void
-    @State private var image: CGImage?
+    let stop: () -> Void
+    @State private var source: Source?
+    @State private var printed: Printed?
     @State private var origin: Shot?
+    @State private var corner: Corner?
+    @AppStorage("knowsEditTouch") private var knowsEdit = false
+    @AppStorage("knowsFocusTouch") private var knowsFocus = false
 
-    private struct Key: Equatable { let shot: Shot, tool: Tool, peek: Int? }
-    private var canPlay: Bool { model.tool == .cut || model.tool == .tone }
-    private var movable: Bool { model.clips[model.shot.clip].map { canPan(source: $0.size) } ?? false }
+    private struct Source { let image: CGImage, shot: Shot }
+    private struct Printed { let image: CGImage, shot: Shot }
+    private struct Key: Equatable { let shot: Shot, tool: Tool, peek: Int?, moving: Bool }
+
+    private var touchable: Bool { model.tool == .edit || model.tool == .focus }
+    private var shot: Shot { model.shot }
+
+    /// 완성본과 같은 그림. 톤만 바뀐 동안에는 앞의 그림을 두어 깜빡이지 않게 한다.
+    private var finished: CGImage? {
+        guard let printed, model.tool != .focus, peek == nil, origin == nil else { return nil }
+        var same = printed.shot
+        same.tone = shot.tone
+        same.border = shot.border
+        return same == shot ? printed.image : nil
+    }
 
     var body: some View {
         GeometryReader { g in
             ZStack {
                 Color.black
-                if let image { Image(decorative: image, scale: 1).resizable() }
+                if let source {
+                    LiveScene(image: source.image, shot: source.shot.clip == shot.clip ? shot : source.shot,
+                              showsPrint: peek == nil, isFocusing: model.tool == .focus, corner: corner)
+                }
+                if let finished { Image(decorative: finished, scale: 1).resizable() }
                 if film.isReady { PlayerLayerView(player: film.player) }
-                if model.tool == .crop { CropFrame(rect: model.shot.regionRect) }
             }
             .clipShape(.rect(cornerRadius: 12))
             .overlay(alignment: .bottom) {
-                if canPlay && !film.isPlaying && peek == nil {
-                    Image(systemName: "play.fill").font(.system(size: 18)).frame(width: 48, height: 48).background(.black.opacity(0.55), in: .circle).padding(10)
+                if origin == nil {
+                    VStack(spacing: 8) {
+                        if let hint, !film.isReady {
+                            Text(hint).font(.footnote).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .capsule)
+                        }
+                        if !film.isPlaying && peek == nil {
+                            Image(systemName: "play.fill").font(.system(size: 18)).frame(width: 48, height: 48).background(.black.opacity(0.55), in: .circle)
+                        }
+                    }
+                    .padding(10)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let hint { Text(hint).font(.footnote).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .capsule).padding(10) }
+            .overlay {
+                TouchPad(movesWhilePinching: model.tool == .edit, onStart: { start(at: $0, in: g.size) }, onMove: { move($0, in: g.size) }, onEnd: end, onTap: toggle)
             }
-            .contentShape(.rect)
-            .onTapGesture { if canPlay { toggle() } }
-            .gesture(drag(in: g.size), including: canPlay ? .subviews : .all)
         }
         .aspectRatio(9 / 16, contentMode: .fit)
-        .task(id: Key(shot: model.shot, tool: model.tool, peek: peek)) { await draw() }
+        .task(id: Key(shot: shot, tool: model.tool, peek: peek, moving: origin != nil)) { await draw() }
         .accessibilityElement()
         .accessibilityLabel("장면 미리보기")
-        .accessibilityHint(canPlay ? "두 번 탭하면 재생하거나 멈춰요" : hint ?? "")
-        .accessibilityAction { if canPlay { toggle() } }
+        .accessibilityValue(film.isPlaying ? "재생 중" : "")
+        .accessibilityHint("두 번 탭하면 재생하거나 멈춰요")
+        .accessibilityAction { toggle() }
     }
 
     private var hint: String? {
-        if peek != nil { return peek == model.shot.end ? "여기서 멈추고 사진이 돼요" : "여기부터" }
+        if peek != nil { return peek == shot.end ? "여기서 멈추고 사진이 돼요" : "여기부터" }
         return switch model.tool {
-        case .view: movable ? "좌우로 끌어 주세요" : nil
-        case .crop: "끌어서 얼굴에 맞춰 주세요"
-        case .place: "끌어서 옮길 수 있어요"
+        case .edit: knowsEdit ? nil : "끌어서 옮기고, 벌려서 확대해요"
+        case .focus: knowsFocus ? nil : "모서리로 크기, 안에서 벌려 확대"
         default: nil
         }
     }
 
     private func draw() async {
-        let shot = model.shot, tool = model.tool
-        let source: CGImage? = if let peek, peek != shot.end { try? await model.clips[shot.clip]?.image(at: peek) } else { await model.capture(shot) }
-        guard let source, !Task.isCancelled else { return }
-        let withPrint = peek == nil && tool != .view && tool != .crop
-        let made = await Task.detached(priority: .userInitiated) { Renderer.still(shot, capture: source, withPrint: withPrint) }.value
-        if !Task.isCancelled, let made { image = made }
+        let shot = shot, frame = peek ?? shot.end
+        let raw: CGImage? = if frame != shot.end { try? await model.clips[shot.clip]?.image(at: frame) } else { await model.capture(shot) }
+        guard let raw, !Task.isCancelled else { return }
+        source = Source(image: raw, shot: shot)
+        // 끄는 동안에는 겹쳐 그린 화면만 움직이고, 손을 떼면 완성본과 같은 그림으로 바꾼다.
+        guard peek == nil, origin == nil, model.tool != .focus else { return }
+        let made = await Task.detached(priority: .userInitiated) { Renderer.still(shot, capture: raw, withPrint: true) }.value
+        if !Task.isCancelled, let made { printed = Printed(image: made, shot: shot) }
     }
 
-    private func drag(in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 6)
-            .onChanged { v in
-                let from = origin ?? model.shot
-                if origin == nil { origin = from }
-                let dx = v.translation.width / size.width, dy = v.translation.height / size.height
-                switch model.tool {
-                case .view:
-                    guard movable, let s = model.clips[from.clip]?.size else { return }
-                    let spare = coverRect(source: s, canvas: size, pan: 0).width / size.width - 1
-                    model.shot.pan = min(max(from.pan - dx / spare, 0), 1)
-                case .crop: model.shot.moveRegion(toX: from.region.cx + dx, y: from.region.cy + dy)
-                case .place: model.shot.movePrint(toX: from.placement.dx + dx, y: from.placement.dy + dy, snapping: true)
-                default: break
-                }
+    // MARK: 손가락
+
+    private func start(at p: CGPoint, in size: CGSize) {
+        guard touchable else { return }
+        stop()
+        origin = shot
+        corner = model.tool == .focus ? shot.corner(at: p, in: size) : nil
+    }
+
+    private func move(_ m: TouchPad.Move, in size: CGSize) {
+        guard var s = origin else { return }
+        let x = m.x / size.width, y = m.y / size.height
+        if model.tool == .edit {
+            guard let raw = model.clips[s.clip]?.size else { return }
+            s.zoomScene(to: s.framing.zoom * m.scale, source: raw)
+            s.moveScene(x: x, y: y, source: raw)
+        } else {
+            if m.pinched { corner = nil }
+            if let corner { s.dragCorner(corner, x: x, y: y) } else {
+                s.zoomFocus(to: s.focus.zoom * m.scale)
+                s.moveFocus(toX: s.focus.cx + x, y: s.focus.cy + y)
             }
-            .onEnded { _ in origin = nil; model.commit() }
+        }
+        model.shot = s
+    }
+
+    private func end() {
+        guard origin != nil else { return }
+        if model.tool == .edit { knowsEdit = true } else { knowsFocus = true }
+        origin = nil
+        corner = nil
+        model.commit()
     }
 }
 
-/// 사진에 담을 곳만 밝게 보인다.
-private struct CropFrame: View {
-    let rect: CGRect
+/// 멈춘 프레임 한 장을 옮기고 키워 바로 보여 준다. 새로 그리지 않아 손가락을 그대로 따라온다.
+private struct LiveScene: View {
+    let image: CGImage, shot: Shot, showsPrint: Bool, isFocusing: Bool, corner: Corner?
+
     var body: some View {
         GeometryReader { g in
-            let r = CGRect(x: rect.minX * g.size.width, y: rect.minY * g.size.height, width: rect.width * g.size.width, height: rect.height * g.size.height)
-            Path { p in p.addRect(CGRect(origin: .zero, size: g.size)); p.addRect(r) }
-                .fill(Color.black.opacity(0.62), style: FillStyle(eoFill: true))
-            Path(r).stroke(Theme.ink, lineWidth: 1)
-            Path { p in
-                let l = min(r.width, r.height) * 0.12
-                for (x, y, u, v) in [(r.minX, r.minY, 1.0, 1.0), (r.maxX, r.minY, -1, 1), (r.minX, r.maxY, 1, -1), (r.maxX, r.maxY, -1, -1)] {
-                    p.move(to: CGPoint(x: x + u * l, y: y))
-                    p.addLine(to: CGPoint(x: x, y: y))
-                    p.addLine(to: CGPoint(x: x, y: y + v * l))
+            let size = g.size
+            let r = coverRect(source: CGSize(width: image.width, height: image.height), canvas: size, framing: shot.framing)
+            let f = scaled(shot.focusRect, size), c = scaled(shot.contentRect, size), k = f.width / c.width
+            ZStack(alignment: .topLeading) {
+                picture(r)
+                if isFocusing { Color.black.opacity(0.55) }
+                if showsPrint {
+                    Color.clear.frame(width: f.width, height: f.height)
+                        .overlay(alignment: .topLeading) {
+                            picture(CGRect(x: (r.minX - c.minX) * k, y: (r.minY - c.minY) * k, width: r.width * k, height: r.height * k))
+                        }
+                        .clipped()
+                        .grayscale(1)
+                        .offset(x: f.minX, y: f.minY)
                 }
+                if isFocusing { handles(f) }
             }
-            .stroke(Theme.ink, lineWidth: 3.5)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipped()
         }
-        .allowsHitTesting(false)
+    }
+
+    private func scaled(_ r: CGRect, _ s: CGSize) -> CGRect { CGRect(x: r.minX * s.width, y: r.minY * s.height, width: r.width * s.width, height: r.height * s.height) }
+
+    private func picture(_ r: CGRect) -> some View {
+        Image(decorative: image, scale: 1).resizable().frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
+    }
+
+    @ViewBuilder private func handles(_ r: CGRect) -> some View {
+        Path(r).stroke(Theme.ink, lineWidth: 1)
+        ForEach(Corner.allCases, id: \.self) { c in
+            Path { p in
+                let l = min(r.width, r.height) * 0.14, x = c.x > 0 ? r.maxX : r.minX, y = c.y > 0 ? r.maxY : r.minY
+                p.move(to: CGPoint(x: x - c.x * l, y: y))
+                p.addLine(to: CGPoint(x: x, y: y))
+                p.addLine(to: CGPoint(x: x, y: y - c.y * l))
+            }
+            .stroke(corner == c ? Theme.film : Theme.ink, style: StrokeStyle(lineWidth: corner == c ? 6 : 4, lineCap: .round, lineJoin: .round))
+        }
     }
 }
 

@@ -10,9 +10,9 @@ enum Renderer {
     static let context = CIContext(options: [.workingColorSpace: sRGB, .cacheIntermediates: false])
 
     /// 똑바로 세운 원본을 화면에 꽉 채운다.
-    static func background(_ image: CIImage, pan: Double, size: CGSize) -> CIImage {
+    static func background(_ image: CIImage, framing: Framing, size: CGSize) -> CIImage {
         let e = image.extent
-        let r = coverRect(source: e.size, canvas: size, pan: pan)
+        let r = coverRect(source: e.size, canvas: size, framing: framing)
         let k = r.width / e.width
         return image
             .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
@@ -38,14 +38,16 @@ enum Renderer {
 
     /// 멈춘 프레임에서 담을 곳만 한 번 흑백으로 인화한다.
     static func photo(_ shot: Shot, capture: CGImage) -> CGImage? {
-        let g = shot.regionRect
-        let key = "\(shot.clip) \(shot.end) \(shot.pan) \(g) \(shot.tone.rawValue) \(capture.width)" as NSString
+        let g = shot.contentRect, f = shot.framing
+        let key = "\(shot.clip) \(shot.end) \(f.x) \(f.y) \(f.zoom) \(g) \(shot.focus.w) \(shot.tone.rawValue) \(capture.width)" as NSString
         if let done = photos.object(forKey: key) { return done }
 
-        let rect = CGRect(x: g.minX * canvas.width, y: (1 - g.maxY) * canvas.height,
-                          width: g.width * canvas.width, height: g.height * canvas.height).integral
+        // 확대한 만큼 원본에서 바로 크게 읽어, 한 번 줄인 그림을 다시 늘리지 않는다.
+        let k = shot.focusRect.width / g.width, size = CGSize(width: canvas.width * k, height: canvas.height * k)
+        let rect = CGRect(x: g.minX * size.width, y: (1 - g.maxY) * size.height,
+                          width: g.width * size.width, height: g.height * size.height).integral
         let gray = CIFilter.colorMatrix()
-        gray.inputImage = background(CIImage(cgImage: capture), pan: shot.pan, size: canvas).cropped(to: rect)
+        gray.inputImage = background(CIImage(cgImage: capture), framing: shot.framing, size: size).cropped(to: rect)
         let luma = CIVector(x: 0.30, y: 0.59, z: 0.11, w: 0)
         gray.rVector = luma
         gray.gVector = luma
@@ -110,7 +112,7 @@ enum Renderer {
     /// 테두리와 그림자까지 그린 투명한 화면 한 장. 이 그림을 그대로 얹기만 하므로 사진은 움직이지 않는다.
     static func overlay(_ shot: Shot, capture: CGImage, size: CGSize = canvas) -> CGImage? {
         guard let photo = photo(shot, capture: capture) else { return nil }
-        let q = shot.printRect, edge = shot.border.edges
+        let q = shot.focusRect, edge = shot.border.edges
         let r = CGRect(x: q.minX * size.width, y: q.minY * size.height, width: q.width * size.width, height: q.height * size.height)
         let w = r.width
         let format = UIGraphicsImageRendererFormat()
@@ -147,7 +149,7 @@ enum Renderer {
 
     /// 편집 화면의 정지 미리보기
     static func still(_ shot: Shot, capture: CGImage, withPrint: Bool, size: CGSize = CGSize(width: 720, height: 1280)) -> CGImage? {
-        var image = background(CIImage(cgImage: capture), pan: shot.pan, size: size)
+        var image = background(CIImage(cgImage: capture), framing: shot.framing, size: size)
         if withPrint, let top = overlay(shot, capture: capture, size: size) { image = CIImage(cgImage: top).composited(over: image) }
         return context.createCGImage(image, from: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: sRGB)
     }

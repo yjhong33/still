@@ -4,10 +4,10 @@ import XCTest
 final class CoreTests: XCTestCase {
     func shot(_ n: Int = 75) -> Shot { Shot(clip: "a.mov", frames: n) }
 
-    func testStopsAtEndAndHolds() {
+    func testStopsAtEndAndHoldsForPointThreeSeconds() {
         var s = shot()
-        XCTAssertEqual(s.end, 74); XCTAssertEqual(s.playing, 75); XCTAssertEqual(s.total, 120)
-        s.setEnd(37); XCTAssertEqual(s.playing, 38)
+        XCTAssertEqual(s.end, 74); XCTAssertEqual(s.playing, 75); XCTAssertEqual(s.total, 84)
+        s.setEnd(37); XCTAssertEqual(s.playing, 38); XCTAssertEqual(s.total - s.playing, 9)
     }
 
     func testRangeLimits() {
@@ -19,60 +19,121 @@ final class CoreTests: XCTestCase {
         s.setStart(-4); XCTAssertEqual(s.start, 0)
     }
 
-    func testPrintKeepsCenterForEveryRatioAndSize() {
-        for r in Ratio.allCases { for w in [0.3, 0.66, 0.96] { for c in [(0.5, 0.4), (0.16, 0.12), (0.84, 0.88)] {
-            var s = shot(); s.region.ratio = r; s.region.w = w; s.moveRegion(toX: c.0, y: c.1)
-            let g = s.regionRect, p = s.printRect
-            XCTAssertEqual(g.midX, c.0, accuracy: 1e-9); XCTAssertEqual(g.midY, c.1, accuracy: 1e-9)
-            XCTAssertEqual(p.midX, g.midX, accuracy: 1e-9); XCTAssertEqual(p.midY, g.midY, accuracy: 1e-9)
-            XCTAssertEqual(p.width / g.width, 0.92, accuracy: 1e-9)
-            XCTAssertGreaterThanOrEqual(g.minX, -1e-9); XCTAssertLessThanOrEqual(g.maxY, 1 + 1e-9)
-            XCTAssertEqual(g.width * 9 / (g.height * 16), r.value, accuracy: 1e-9)
+    /// 어디로 끌어도 사각형은 화면 안에 있고, 크기와 모양이 변하지 않는다.
+    func testFocusNeverShrinksAtEdges() {
+        for r in Ratio.allCases { for w in [0.24, 0.66, 0.96] { for x in stride(from: -0.5, through: 1.5, by: 0.25) { for y in stride(from: -0.5, through: 1.5, by: 0.25) {
+            var s = shot(); s.setRatio(r); s.setFocusWidth(w); s.moveFocus(toX: x, y: y)
+            let f = s.focusRect
+            XCTAssertEqual(f.width, w, accuracy: 1e-9)
+            XCTAssertEqual(f.width * 9 / (f.height * 16), r.value, accuracy: 1e-9)
+            inside(f); inside(s.contentRect)
+        } } } }
+    }
+
+    func inside(_ r: CGRect, line: UInt = #line) {
+        XCTAssertGreaterThanOrEqual(r.minX, -1e-9, line: line); XCTAssertGreaterThanOrEqual(r.minY, -1e-9, line: line)
+        XCTAssertLessThanOrEqual(r.maxX, 1 + 1e-9, line: line); XCTAssertLessThanOrEqual(r.maxY, 1 + 1e-9, line: line)
+    }
+
+    /// 손가락을 조금씩 옮기면 사각형도 조금씩만 변한다.
+    func testCornerDragIsSmoothAndAnchored() {
+        for r in Ratio.allCases { for c in Corner.allCases {
+            var s = shot(); s.setRatio(r); s.setFocusWidth(0.5); s.moveFocus(toX: 0.5, y: 0.5)
+            let from = s, a = from.focusRect
+            var last = a
+            for i in 0...200 {
+                let t = Double(i - 100) / 100
+                s = from; s.dragCorner(c, x: c.x * t, y: c.y * t)
+                let f = s.focusRect
+                inside(f)
+                XCTAssertEqual(c.x > 0 ? f.minX : f.maxX, c.x > 0 ? a.minX : a.maxX, accuracy: 1e-9)
+                XCTAssertEqual(c.y > 0 ? f.minY : f.maxY, c.y > 0 ? a.minY : a.maxY, accuracy: 1e-9)
+                if i > 0 { XCTAssertLessThan(abs(f.width - last.width), 0.03) }
+                last = f
+            }
+            s = from; let h = a.height / a.width
+            s.dragCorner(c, x: c.x * 0.1, y: c.y * 0.1 * h); XCTAssertEqual(s.focus.w, 0.6, accuracy: 1e-9)
+        } }
+    }
+
+    func testCornerHitLeavesMiddleForMoving() {
+        let size = CGSize(width: 200, height: 356)
+        for w in [0.24, 0.6, 0.96] {
+            var s = shot(); s.setFocusWidth(w); s.moveFocus(toX: 0.5, y: 0.5)
+            let f = s.focusRect
+            XCTAssertNil(s.corner(at: CGPoint(x: 100, y: 178), in: size))
+            XCTAssertEqual(s.corner(at: CGPoint(x: f.maxX * 200 + 5, y: f.maxY * 356 + 5), in: size), .bottomRight)
+            XCTAssertEqual(s.corner(at: CGPoint(x: f.minX * 200 + 5, y: f.minY * 356 - 5), in: size), .topLeft)
+        }
+    }
+
+    func testFocusZoomNarrowsAroundCenter() {
+        var s = shot(); s.setFocusWidth(0.5); s.moveFocus(toX: 0.5, y: 0.5)
+        XCTAssertEqual(s.contentRect.width, 0.5 / 0.92, accuracy: 1e-9)
+        s.zoomFocus(to: 2)
+        XCTAssertEqual(s.contentRect.width, 0.5 / 1.84, accuracy: 1e-9)
+        XCTAssertEqual(s.contentRect.midX, 0.5, accuracy: 1e-9); XCTAssertEqual(s.contentRect.midY, 0.5, accuracy: 1e-9)
+        s.zoomFocus(to: 99); XCTAssertEqual(s.focus.zoom, 4); s.zoomFocus(to: 0); XCTAssertEqual(s.focus.zoom, 1)
+    }
+
+    let sources = [CGSize(width: 1440, height: 1920), CGSize(width: 1920, height: 1080), CGSize(width: 900, height: 2000), CGSize(width: 1080, height: 1920)]
+
+    func testSceneAlwaysFillsCanvas() {
+        let c = CGSize(width: 1080, height: 1920)
+        for src in sources { for zoom in [0.2, 1, 1.7, 9] { for d in [-3, -0.2, 0, 0.2, 3.0] {
+            var s = shot(); s.zoomScene(to: zoom, source: src); s.moveScene(x: d, y: -d, source: src)
+            let r = coverRect(source: src, canvas: c, framing: s.framing)
+            XCTAssertLessThanOrEqual(r.minX, 1e-6); XCTAssertGreaterThanOrEqual(r.maxX, 1080 - 1e-6)
+            XCTAssertLessThanOrEqual(r.minY, 1e-6); XCTAssertGreaterThanOrEqual(r.maxY, 1920 - 1e-6)
+            XCTAssertEqual(r.width / r.height, src.width / src.height, accuracy: 1e-9)
         } } }
     }
 
-    func testMoveAndSnapBack() {
-        var s = shot()
-        s.movePrint(toX: 0.1, y: -0.9, snapping: true)
-        XCTAssertEqual(s.placement.dx, 0.1); XCTAssertEqual(s.placement.dy, -0.4); XCTAssertTrue(s.placement.isMoved)
-        s.movePrint(toX: 0.01, y: 0.005, snapping: true); XCTAssertFalse(s.placement.isMoved)
-        s.movePrint(toX: 0.01, y: 0.005, snapping: false); XCTAssertTrue(s.placement.isMoved)
+    /// 끈 만큼 그림이 움직이고, 확대해도 화면 가운데가 그대로다.
+    func testSceneFollowsFingerAndKeepsCenter() {
+        let c = CGSize(width: 1080, height: 1920), src = sources[0]
+        var s = shot(); s.zoomScene(to: 2, source: src)
+        let a = coverRect(source: src, canvas: c, framing: s.framing)
+        s.moveScene(x: 0.1, y: -0.05, source: src)
+        let b = coverRect(source: src, canvas: c, framing: s.framing)
+        XCTAssertEqual(b.minX - a.minX, 108, accuracy: 1e-6); XCTAssertEqual(b.minY - a.minY, -96, accuracy: 1e-6)
+        s.zoomScene(to: 3, source: src)
+        let d = coverRect(source: src, canvas: c, framing: s.framing)
+        XCTAssertEqual((540 - b.minX) / b.width, (540 - d.minX) / d.width, accuracy: 1e-9)
+        XCTAssertEqual((960 - b.minY) / b.height, (960 - d.minY) / d.height, accuracy: 1e-9)
     }
 
-    func testCoverFillsCanvas() {
-        let c = CGSize(width: 1080, height: 1920)
-        for src in [CGSize(width: 1440, height: 1920), CGSize(width: 1920, height: 1080), CGSize(width: 900, height: 2000), c] {
-            for pan in [0, 0.5, 1.0] {
-                let r = coverRect(source: src, canvas: c, pan: pan)
-                XCTAssertLessThanOrEqual(r.minX, 1e-6); XCTAssertGreaterThanOrEqual(r.maxX, 1080 - 1e-6)
-                XCTAssertLessThanOrEqual(r.minY, 1e-6); XCTAssertGreaterThanOrEqual(r.maxY, 1920 - 1e-6)
-                XCTAssertEqual(r.width / r.height, src.width / src.height, accuracy: 1e-9)
-            }
-        }
-        XCTAssertTrue(canPan(source: CGSize(width: 3, height: 4))); XCTAssertFalse(canPan(source: CGSize(width: 9, height: 16)))
-    }
-
-    /// 제안한 담을 곳의 중심이, 화면에 실제로 그려지는 얼굴 중심과 같아야 한다.
+    /// 제안한 사각형의 중심이, 화면에 실제로 그려지는 얼굴 중심과 같아야 한다.
     func testFaceSuggestionMatchesDrawing() {
         let canvas = CGSize(width: 1080, height: 1920)
-        for src in [CGSize(width: 1440, height: 1920), CGSize(width: 1920, height: 1080), CGSize(width: 900, height: 2000)] {
-            for x in [0.35, 0.5, 0.7] {
-                var s = shot(); let f = CGRect(x: x - 0.05, y: 0.35, width: 0.1, height: 0.1)
-                s.suggest(face: f, sourceAspect: src.width / src.height)
-                let r = coverRect(source: src, canvas: canvas, pan: s.pan)
-                XCTAssertEqual((r.minX + f.midX * r.width) / canvas.width, s.region.cx, accuracy: 1e-9)
-                XCTAssertEqual((r.minY + f.midY * r.height) / canvas.height, s.region.cy, accuracy: 1e-9)
-            }
-        }
+        for src in sources.prefix(3) { for x in [0.4, 0.5, 0.6] {
+            var s = shot(); let f = CGRect(x: x - 0.05, y: 0.35, width: 0.1, height: 0.1)
+            s.suggest(face: f, source: src)
+            let r = coverRect(source: src, canvas: canvas, framing: s.framing)
+            XCTAssertEqual((r.minX + f.midX * r.width) / canvas.width, s.focus.cx, accuracy: 1e-9)
+            XCTAssertEqual((r.minY + f.midY * r.height) / canvas.height, s.focus.cy, accuracy: 1e-9)
+        } }
+    }
+
+    /// 먼저 설치한 버전에서 하던 편집이 열려야 한다.
+    func testReadsFirstVersionProject() throws {
+        let old = """
+        [{"id":"6F9619FF-8B86-4D01-B42D-00C04FC964FF","clip":"a.mov","frames":75,"start":3,"end":60,"hold":72,"pan":0.2,
+          "region":{"cx":0.84,"cy":0.4,"w":0.6,"ratio":"4:5"},"placement":{"scale":0.92,"dx":0,"dy":0,"settle":false},"tone":"deep","border":"contact"}]
+        """
+        let s = try JSONDecoder().decode([Shot].self, from: Data(old.utf8))[0]
+        XCTAssertEqual(s.start, 3); XCTAssertEqual(s.end, 60); XCTAssertEqual(s.total, 67)
+        XCTAssertEqual(s.framing.x, 0.2); XCTAssertEqual(s.focus.ratio, .fourFive); XCTAssertEqual(s.focus.w, 0.6)
+        XCTAssertEqual(s.focus.cx, 0.7, accuracy: 1e-9); XCTAssertEqual(s.tone, .deep); XCTAssertEqual(s.border, .contact)
     }
 
     func testTimeline() {
-        var a = shot(), b = shot(60); a.hold = 30; b.hold = 15
-        XCTAssertEqual(Timeline.total([a, b]), 180)
-        XCTAssertEqual(Timeline.start(of: 1, in: [a, b]), 105)
-        XCTAssertTrue(Timeline.locate(104, in: [a, b]) == (0, 104))
-        XCTAssertTrue(Timeline.locate(105, in: [a, b]) == (1, 0))
-        XCTAssertTrue(Timeline.locate(9999, in: [a, b]) == (1, 74))
+        let a = shot(), b = shot(60)
+        XCTAssertEqual(Timeline.total([a, b]), 153)
+        XCTAssertEqual(Timeline.start(of: 1, in: [a, b]), 84)
+        XCTAssertTrue(Timeline.locate(83, in: [a, b]) == (0, 83))
+        XCTAssertTrue(Timeline.locate(84, in: [a, b]) == (1, 0))
+        XCTAssertTrue(Timeline.locate(9999, in: [a, b]) == (1, 68))
     }
 
     func testToneCurveLiftsDarkScenes() {
@@ -93,7 +154,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testProjectRoundTrip() throws {
-        var s = shot(); s.setEnd(40); s.tone = .faded; s.region.ratio = .fourFive; s.pan = 0.2
+        var s = shot(); s.setEnd(40); s.tone = .faded; s.setRatio(.fourFive); s.zoomFocus(to: 2); s.framing.x = 0.2; s.framing.zoom = 1.5
         XCTAssertEqual(try JSONDecoder().decode([Shot].self, from: JSONEncoder().encode([s])), [s])
     }
 }

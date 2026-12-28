@@ -18,36 +18,46 @@ public enum Ratio: String, Codable, CaseIterable, Sendable {
 public enum Tone: String, Codable, CaseIterable, Sendable { case plain, deep, faded }
 public enum Border: String, Codable, CaseIterable, Sendable { case thin, contact, strip, none }
 
-/// 사진에 담을 곳
-public struct Region: Codable, Equatable, Sendable {
-    public var cx = 0.5, cy = 0.4, w = 0.66
-    public var ratio = Ratio.square
+/// 원본을 9:16 화면에 놓는 방법. x와 y는 남는 부분을 어느 쪽으로 자를지(0~1)다.
+public struct Framing: Codable, Equatable, Sendable {
+    public static let zoomRange = 1.0...4.0
+    public var x = 0.5, y = 0.5, zoom = 1.0
     public init() {}
 }
 
-/// 담은 사진을 화면에 얹는 방법
-public struct Placement: Codable, Equatable, Sendable {
-    public var scale = 0.92, dx = 0.0, dy = 0.0
-    public var settle = false
+/// 멈출 때 뜨는 사진. 사각형의 자리와 크기, 그 안의 확대다.
+public struct Focus: Codable, Equatable, Sendable {
+    public static let widthRange = 0.24...0.96
+    public static let zoomRange = 1.0...4.0
+    public var cx = 0.5, cy = 0.4, w = 0.66
+    public var ratio = Ratio.square
+    public var zoom = 1.0
     public init() {}
-    public var isMoved: Bool { abs(dx) > 0.0005 || abs(dy) > 0.0005 }
+}
+
+public enum Corner: CaseIterable, Sendable {
+    case topLeft, topRight, bottomLeft, bottomRight
+    public var x: Double { self == .topLeft || self == .bottomLeft ? -1 : 1 }
+    public var y: Double { self == .topLeft || self == .topRight ? -1 : 1 }
 }
 
 /// 장면 하나. 원본 영상은 건드리지 않고 이 값만 저장한다.
 /// 배경은 start부터 end까지 재생되고, end에서 멈추며, 멈춘 그 프레임이 사진이 된다.
 public struct Shot: Codable, Equatable, Identifiable, Sendable {
     public static let shortest = 15
-    public static let holdRange = 15...150
+    /// 사진이 뜬 채 멈춰 있는 시간. 0.3초로 고정한다.
+    public static let hold = 9
+    /// 사진은 배경보다 살짝 작게 보여 한 장이 얹힌 느낌을 낸다.
+    static let shrink = 0.92
+    private static let k = 9.0 / 16
 
     public let id: UUID
     public let clip: String
     public let frames: Int
     public private(set) var start = 0
     public private(set) var end: Int
-    public var hold = 45
-    public var pan = 0.5
-    public var region = Region()
-    public var placement = Placement()
+    public var framing = Framing()
+    public private(set) var focus = Focus()
     public var tone = Tone.plain
     public var border = Border.thin
 
@@ -59,54 +69,132 @@ public struct Shot: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var playing: Int { end - start + 1 }
-    public var total: Int { playing + hold }
+    public var total: Int { playing + Shot.hold }
 
     public mutating func setStart(_ f: Int) { start = min(max(f, 0), end - Shot.shortest + 1) }
     public mutating func setEnd(_ f: Int) { end = min(max(f, start + Shot.shortest - 1), frames - 1) }
 
-    public mutating func moveRegion(toX x: Double, y: Double) {
-        region.cx = min(max(x, 0.16), 0.84)
-        region.cy = min(max(y, 0.12), 0.88)
+    // MARK: 화면에 놓기
+
+    /// 화면 가운데에 있던 곳을 가운데에 둔 채 확대한다.
+    public mutating func zoomScene(to zoom: Double, source: CGSize) {
+        let one = CGSize(width: Shot.k, height: 1)
+        let old = coverRect(source: source, canvas: one, framing: framing)
+        let u = (one.width / 2 - old.minX) / old.width, v = (one.height / 2 - old.minY) / old.height
+        framing.zoom = min(max(zoom, Framing.zoomRange.lowerBound), Framing.zoomRange.upperBound)
+        let new = coverRect(source: source, canvas: one, framing: framing)
+        framing.x = Shot.share(u * new.width - one.width / 2, of: new.width - one.width)
+        framing.y = Shot.share(v * new.height - one.height / 2, of: new.height - one.height)
     }
 
-    /// 원래 자리 가까이 오면 붙는다.
-    public mutating func movePrint(toX x: Double, y: Double, snapping: Bool) {
-        let near = snapping && abs(x) < 0.018 && abs(y) < 0.011
-        placement.dx = near ? 0 : min(max(x, -0.4), 0.4)
-        placement.dy = near ? 0 : min(max(y, -0.4), 0.4)
+    /// 화면 폭과 높이를 1로 본 만큼 끌어 옮긴다. 빈 곳이 보이기 전에 멈춘다.
+    public mutating func moveScene(x dx: Double, y dy: Double, source: CGSize) {
+        let one = CGSize(width: Shot.k, height: 1)
+        let r = coverRect(source: source, canvas: one, framing: framing)
+        framing.x = Shot.share(-r.minX - dx * one.width, of: r.width - one.width)
+        framing.y = Shot.share(-r.minY - dy * one.height, of: r.height - one.height)
     }
 
-    /// 담을 곳. 중심을 지키고, 화면을 넘으면 크기만 줄인다.
-    public var regionRect: CGRect {
-        let r = region.ratio.value, k = 9.0 / 16
-        let w = min(region.w, 2 * min(region.cx, 1 - region.cx), 2 * min(region.cy, 1 - region.cy) * r / k)
-        let h = w * k / r
-        return CGRect(x: region.cx - w / 2, y: region.cy - h / 2, width: w, height: h)
+    private static func share(_ v: Double, of spare: Double) -> Double { spare < 1e-6 ? 0.5 : min(max(v / spare, 0), 1) }
+
+    // MARK: 포커스
+
+    private var heightPerWidth: Double { Shot.k / focus.ratio.value }
+
+    /// 사진이 놓이는 사각형. 언제나 화면 안에 있고, 옮겨도 크기가 변하지 않는다.
+    public var focusRect: CGRect {
+        let h = focus.w * heightPerWidth
+        return CGRect(x: focus.cx - focus.w / 2, y: focus.cy - h / 2, width: focus.w, height: h)
     }
 
-    /// 사진이 놓일 곳. 담은 곳과 같은 중심에서 줄이고, 옮긴 만큼만 더한다.
-    public var printRect: CGRect {
-        let g = regionRect, k = placement.scale
-        return CGRect(x: g.minX + g.width * (1 - k) / 2 + placement.dx,
-                      y: g.minY + g.height * (1 - k) / 2 + placement.dy,
-                      width: g.width * k, height: g.height * k)
+    /// 사각형에 담기는 원래 화면의 범위. 확대할수록 좁아진다.
+    public var contentRect: CGRect {
+        let r = focusRect, scale = max(Shot.shrink * focus.zoom, r.width, r.height)
+        let w = r.width / scale, h = r.height / scale
+        return CGRect(x: min(max(r.midX - w / 2, 0), 1 - w), y: min(max(r.midY - h / 2, 0), 1 - h), width: w, height: h)
     }
 
-    /// 얼굴 위치 제안. 원본 좌표의 얼굴 사각형으로 화면 위치와 담을 곳의 시작값만 잡는다.
-    public mutating func suggest(face: CGRect, sourceAspect a: Double) {
-        let k = 9.0 / 16
-        var x = face.midX, y = face.midY, w = face.width
-        if a > k { // 원본이 더 넓다: 좌우로 창을 옮긴다
-            let window = k / a
-            pan = min(max((face.midX - window / 2) / (1 - window), 0), 1)
-            x = (face.midX - pan * (1 - window)) / window
-            w = face.width / window
-        } else { // 원본이 더 길다: 위아래 가운데를 쓴다
-            let window = a / k
-            y = (face.midY - (1 - window) / 2) / window
+    public mutating func moveFocus(toX x: Double, y: Double) {
+        let w = focus.w / 2, h = w * heightPerWidth
+        focus.cx = min(max(x, w), 1 - w)
+        focus.cy = min(max(y, h), 1 - h)
+    }
+
+    /// 가운데를 지키며 크기를 바꾼다.
+    public mutating func setFocusWidth(_ w: Double) {
+        focus.w = min(max(w, Focus.widthRange.lowerBound), Focus.widthRange.upperBound)
+        moveFocus(toX: focus.cx, y: focus.cy)
+    }
+
+    public mutating func setRatio(_ r: Ratio) { focus.ratio = r; moveFocus(toX: focus.cx, y: focus.cy) }
+
+    public mutating func zoomFocus(to zoom: Double) { focus.zoom = min(max(zoom, Focus.zoomRange.lowerBound), Focus.zoomRange.upperBound) }
+
+    /// 모서리를 끈다. 맞은편 모서리는 움직이지 않는다.
+    public mutating func dragCorner(_ c: Corner, x dx: Double, y dy: Double) {
+        let r = focusRect, q = heightPerWidth
+        let ax = c.x > 0 ? r.minX : r.maxX, ay = c.y > 0 ? r.minY : r.maxY
+        let room = min(c.x > 0 ? 1 - ax : ax, (c.y > 0 ? 1 - ay : ay) / q, Focus.widthRange.upperBound)
+        let w = max(min(focus.w + (dx * c.x + dy * c.y / q) / 2, room), Focus.widthRange.lowerBound)
+        focus.w = w
+        focus.cx = ax + c.x * w / 2
+        focus.cy = ay + c.y * w * q / 2
+    }
+
+    /// 손가락이 닿은 모서리. 사각형 안쪽으로는 폭의 30%까지만 잡아 가운데를 남긴다.
+    public func corner(at p: CGPoint, in size: CGSize, reach: Double = 28) -> Corner? {
+        let r = focusRect, w = r.width * size.width, h = r.height * size.height
+        return Corner.allCases.first { c in
+            let x = (p.x - (c.x > 0 ? r.maxX : r.minX) * size.width) * c.x
+            let y = (p.y - (c.y > 0 ? r.maxY : r.minY) * size.height) * c.y
+            return x < reach && y < reach && x > -min(reach, w * 0.3) && y > -min(reach, h * 0.3)
         }
-        region.w = min(max(w * 2.2, 0.45), 0.9)
-        moveRegion(toX: x, y: y)
+    }
+
+    /// 얼굴 위치 제안. 원본 좌표의 얼굴 사각형으로 화면 위치와 사각형의 시작값만 잡는다.
+    public mutating func suggest(face: CGRect, source: CGSize) {
+        let one = CGSize(width: Shot.k, height: 1)
+        var r = coverRect(source: source, canvas: one, framing: framing)
+        framing.x = Shot.share(face.midX * r.width - one.width / 2, of: r.width - one.width)
+        r = coverRect(source: source, canvas: one, framing: framing)
+        setFocusWidth(min(max(face.width * r.width / one.width * 2.2, 0.45), 0.9))
+        moveFocus(toX: (r.minX + face.midX * r.width) / one.width, y: r.minY + face.midY * r.height)
+    }
+
+    // MARK: 저장 형식
+
+    private enum Key: String, CodingKey { case id, clip, frames, start, end, framing, focus, tone, border, pan, region }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(clip, forKey: .clip)
+        try c.encode(frames, forKey: .frames)
+        try c.encode(start, forKey: .start)
+        try c.encode(end, forKey: .end)
+        try c.encode(framing, forKey: .framing)
+        try c.encode(focus, forKey: .focus)
+        try c.encode(tone, forKey: .tone)
+        try c.encode(border, forKey: .border)
+    }
+
+    /// 첫 버전(pan, region)으로 저장한 편집도 읽는다.
+    public init(from decoder: Decoder) throws {
+        struct OldRegion: Decodable { let cx, cy, w: Double; let ratio: Ratio }
+        let c = try decoder.container(keyedBy: Key.self)
+        self.init(id: try c.decode(UUID.self, forKey: .id), clip: try c.decode(String.self, forKey: .clip), frames: try c.decode(Int.self, forKey: .frames))
+        setEnd(try c.decode(Int.self, forKey: .end))
+        setStart(try c.decode(Int.self, forKey: .start))
+        tone = try c.decode(Tone.self, forKey: .tone)
+        border = try c.decode(Border.self, forKey: .border)
+        if let f = try c.decodeIfPresent(Framing.self, forKey: .framing) { framing = f }
+        else if let pan = try c.decodeIfPresent(Double.self, forKey: .pan) { framing.x = pan }
+        if let f = try c.decodeIfPresent(Focus.self, forKey: .focus) { focus = f }
+        else if let r = try c.decodeIfPresent(OldRegion.self, forKey: .region) {
+            focus.ratio = r.ratio
+            setFocusWidth(r.w)
+            moveFocus(toX: r.cx, y: r.cy)
+        }
     }
 }
 
@@ -123,12 +211,9 @@ public enum Timeline {
     }
 }
 
-/// 원본을 9:16 화면에 꽉 채우는 위치. 결과는 화면 픽셀 좌표(왼쪽 위 원점).
-public func coverRect(source: CGSize, canvas: CGSize, pan: Double) -> CGRect {
-    let k = max(canvas.width / source.width, canvas.height / source.height)
+/// 원본을 화면에 꽉 채우는 위치(왼쪽 위 원점). 빈 곳은 생기지 않는다.
+public func coverRect(source: CGSize, canvas: CGSize, framing: Framing) -> CGRect {
+    let k = max(canvas.width / source.width, canvas.height / source.height) * framing.zoom
     let w = source.width * k, h = source.height * k
-    return CGRect(x: -(w - canvas.width) * pan, y: -(h - canvas.height) / 2, width: w, height: h)
+    return CGRect(x: -(w - canvas.width) * framing.x, y: -(h - canvas.height) * framing.y, width: w, height: h)
 }
-
-/// 좌우로 옮길 여지가 있는 원본인지
-public func canPan(source: CGSize) -> Bool { source.width / source.height > 9.0 / 16 + 0.008 }

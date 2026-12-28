@@ -4,50 +4,45 @@ struct ToolPanel: View {
     @Environment(AppModel.self) private var model
     @Binding var peek: Int?
 
+    let film: FilmPlayer
+    let togglePlay: () -> Void
+
     var body: some View {
         switch model.tool {
-        case .cut: CutPanel(peek: $peek)
-        case .view: view
-        case .crop: crop
-        case .place: place
+        case .edit: edit
+        case .focus: focus
+        case .preview: preview
         case .tone: tone
         }
     }
 
-    private func percent(_ path: WritableKeyPath<Shot, Double>) -> Binding<Double> {
-        Binding { model.shot[keyPath: path] * 100 } set: { model.shot[keyPath: path] = $0 / 100 }
-    }
-
-    @ViewBuilder private var view: some View {
-        if let c = model.clips[model.shot.clip], canPan(source: c.size) {
-            VStack(alignment: .leading, spacing: 4) {
-                ValueSlider(label: "좌우", value: percent(\.pan), range: 0...100, text: "\(Int((model.shot.pan * 100).rounded()))%") { model.commit() }
-                Text("세로 영상에 담을 부분이에요.").font(.subheadline).foregroundStyle(Theme.soft)
+    private var edit: some View {
+        VStack(spacing: 4) {
+            CutPanel(peek: $peek)
+            if let source = model.clips[model.shot.clip]?.size {
+                ValueSlider(label: "확대", value: Binding { model.shot.framing.zoom * 100 } set: { model.shot.zoomScene(to: $0 / 100, source: source) },
+                            range: 100...400, text: "\(Int((model.shot.framing.zoom * 100).rounded()))%") { model.commit() }
+                nudge { x, y in model.shot.moveScene(x: x, y: y, source: source) }
             }
-        } else {
-            Text("세로 화면에 꼭 맞는 영상이라 옮길 곳이 없어요.").font(.subheadline).foregroundStyle(Theme.soft).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         }
     }
 
-    private var crop: some View {
+    private var focus: some View {
         VStack(spacing: 4) {
-            row("비율") { Segments(label: "비율", options: Ratio.allCases.map { ($0, $0.rawValue) }, value: model.shot.region.ratio) { model.shot.region.ratio = $0; model.commit() } }
-            ValueSlider(label: "범위", value: percent(\.region.w), range: 30...96, text: "\(Int((model.shot.region.w * 100).rounded()))%") { model.commit() }
-            nudge { x, y in model.shot.moveRegion(toX: model.shot.region.cx + x, y: model.shot.region.cy + y) }
+            row("모양") { Segments(label: "모양", options: Ratio.allCases.map { ($0, $0.rawValue) }, value: model.shot.focus.ratio) { model.shot.setRatio($0); model.commit() } }
+            ValueSlider(label: "크기", value: Binding { model.shot.focus.w * 100 } set: { model.shot.setFocusWidth($0 / 100) },
+                        range: 24...96, text: "\(Int((model.shot.focus.w * 100).rounded()))%") { model.commit() }
+            ValueSlider(label: "확대", value: Binding { model.shot.focus.zoom * 100 } set: { model.shot.zoomFocus(to: $0 / 100) },
+                        range: 100...400, text: "\(Int((model.shot.focus.zoom * 100).rounded()))%") { model.commit() }
+            nudge { x, y in model.shot.moveFocus(toX: model.shot.focus.cx + x, y: model.shot.focus.cy + y) }
         }
     }
 
-    private var place: some View {
-        VStack(spacing: 4) {
-            ValueSlider(label: "크기", value: percent(\.placement.scale), range: 70...100, text: "\(Int((model.shot.placement.scale * 100).rounded()))%") { model.commit() }
-            nudge { x, y in model.shot.movePrint(toX: model.shot.placement.dx + x, y: model.shot.placement.dy + y, snapping: false) }
-            HStack {
-                Button(model.shot.placement.isMoved ? "원래 위치에 맞추기" : "원래 위치에 있어요") { model.shot.movePrint(toX: 0, y: 0, snapping: false); model.commit() }
-                    .foregroundStyle(model.shot.placement.isMoved ? Theme.film : Theme.soft).disabled(!model.shot.placement.isMoved)
-                Spacer()
-                Toggle("살짝 줄며 등장", isOn: Binding { model.shot.placement.settle } set: { model.shot.placement.settle = $0; model.commit() }).toggleStyle(.button)
-            }
-            .font(.subheadline).frame(minHeight: 48)
+    private var preview: some View {
+        HStack {
+            Text("이 장면 \(seconds(model.shot.total)) · 전체 \(seconds(Timeline.total(model.shots)))").font(.subheadline).monospacedDigit().foregroundStyle(Theme.soft)
+            Spacer()
+            Button(film.isPlaying ? "멈추기" : "재생하기", action: togglePlay).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.film).frame(minHeight: 48)
         }
     }
 
@@ -99,8 +94,6 @@ private struct CutPanel: View {
                 IconButton("chevron.left", "한 프레임 앞으로") { step(-1) }
                 IconButton("chevron.right", "한 프레임 뒤로") { step(1) }
             }
-            ValueSlider(label: "정지", value: Binding { Double(model.shot.hold) } set: { model.shot.hold = Int($0) },
-                        range: Double(Shot.holdRange.lowerBound)...Double(Shot.holdRange.upperBound), step: 3, text: seconds(model.shot.hold)) { model.commit() }
         }
         .task(id: model.shot.clip) { thumbs = await model.clips[model.shot.clip]?.thumbnails(9) ?? [] }
     }

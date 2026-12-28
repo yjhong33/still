@@ -8,6 +8,7 @@ struct PickerView: View {
     @Environment(\.openURL) private var openURL
     @State private var picks: [PHAsset] = []
     @State private var usesSystemPicker = false
+    @State private var showsAlbums = false
 
     private var library: Library { model.library }
     private var back: Screen { model.isAppending ? .edit : .home }
@@ -33,14 +34,21 @@ struct PickerView: View {
     @ViewBuilder private var browser: some View {
         @Bindable var library = model.library
         HStack(spacing: 0) {
-            IconButton("chevron.left", "이전 달") { Task { await library.goOlder() } }.disabled(library.older == nil)
-            Text(library.month.map(monthName) ?? "사진").font(.headline).frame(minWidth: 112)
-            IconButton("chevron.right", "다음 달") { Task { await library.goNewer() } }.disabled(library.newer == nil)
+            Button { showsAlbums = true } label: {
+                HStack(spacing: 6) {
+                    Text(library.album?.title ?? "앨범").font(.headline).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                }
+                .padding(.horizontal, 12).frame(minHeight: 48).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("앨범 \(library.album?.title ?? "")").accessibilityHint("다른 앨범을 골라요")
             Spacer()
             Toggle(isOn: $library.onlyLive) { Label("Live만", systemImage: "livephoto").font(.subheadline).frame(minHeight: 36) }
                 .toggleStyle(.button).padding(.trailing, 12)
         }
         .padding(.leading, 4)
+        .sheet(isPresented: $showsAlbums) { AlbumList { showsAlbums = false }.presentationDetents([.medium, .large]) }
         if library.status == .limited {
             HStack {
                 Text("허용한 사진만 보여요").font(.subheadline).foregroundStyle(Theme.soft)
@@ -49,25 +57,20 @@ struct PickerView: View {
             }
             .padding(.horizontal, 16)
         }
-        if library.days.isEmpty && !library.isLoading { empty } else { grid }
+        if library.count == 0 && !library.isLoading { empty } else { grid }
         tray
     }
 
     private var grid: some View {
         ScrollView {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
-                ForEach(library.days) { day in
-                    Section {
-                        ForEach(day.assets, id: \.localIdentifier) { cell($0) }
-                    } header: {
-                        Text(dayName(day.id)).font(.subheadline).foregroundStyle(Theme.soft)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12).padding(.bottom, 4)
-                            .accessibilityAddTraits(.isHeader)
-                    }
+                ForEach(0..<library.count, id: \.self) { i in
+                    if let asset = library.asset(at: i) { cell(asset).id(asset.localIdentifier) }
                 }
             }
-            .padding(.horizontal, 16).padding(.bottom, 16)
+            .padding(.horizontal, 16).padding(.vertical, 8)
         }
+        .id(library.album?.id)
     }
 
     private func cell(_ asset: PHAsset) -> some View {
@@ -163,14 +166,58 @@ struct PickerView: View {
         PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top)
     }
 
-    private func monthName(_ d: Date) -> String {
-        let thisYear = Calendar.current.isDate(d, equalTo: .now, toGranularity: .year)
-        return d.formatted((thisYear ? Date.FormatStyle().month(.wide) : Date.FormatStyle().year().month(.wide)).locale(Locale(identifier: "ko_KR")))
-    }
-    private func dayName(_ d: Date) -> String { d.formatted(Date.FormatStyle().day().weekday(.wide).locale(Locale(identifier: "ko_KR"))) }
     private func label(_ a: PHAsset, kind: String) -> String {
         guard let d = a.creationDate else { return kind }
-        return kind + ", " + d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: "ko_KR")))
+        return kind + ", " + d.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(Locale(identifier: "ko_KR")))
+    }
+}
+
+/// iPhone 사진 앱에 있는 앨범 목록
+struct AlbumList: View {
+    @Environment(AppModel.self) private var model
+    let close: () -> Void
+    private var library: Library { model.library }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text("앨범").font(.headline).accessibilityAddTraits(.isHeader)
+                HStack { Spacer(); IconButton("xmark", "닫기", action: close) }
+            }
+            .padding(.top, 8).padding(.horizontal, 4)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(library.albums) { album in
+                        Button { library.open(album); close() } label: { row(album) }
+                            .buttonStyle(.plain)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(album.title), \(album.count)개")
+                            .accessibilityAddTraits(album.id == library.album?.id ? [.isButton, .isSelected] : .isButton)
+                    }
+                    if library.onlyLive {
+                        Text("Live Photo가 있는 앨범만 보여요").font(.footnote).foregroundStyle(Theme.soft).padding(.vertical, 16)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .background(Theme.face.ignoresSafeArea())
+    }
+
+    private func row(_ album: Library.Album) -> some View {
+        HStack(spacing: 12) {
+            Group { if let cover = album.cover { AssetThumb(asset: cover, images: library.images) } else { Theme.raised } }
+                .frame(width: 48, height: 64).clipShape(.rect(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(album.title).lineLimit(2)
+                Text("\(album.count)").font(.subheadline).foregroundStyle(Theme.soft).monospacedDigit()
+            }
+            Spacer()
+            if album.id == library.album?.id { Image(systemName: "checkmark").foregroundStyle(Theme.film) }
+        }
+        .frame(minHeight: 76)
+        .contentShape(.rect)
     }
 }
 
