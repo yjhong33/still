@@ -114,7 +114,7 @@ struct PickerView: View {
         VStack(alignment: .leading, spacing: 8) {
             Divider().overlay(Theme.line)
             Text(picks.isEmpty ? tr("이어 붙일 순서대로 눌러 주세요") : picks.count > 1 ? tr("잠깐 누르고 끌면 순서가 바뀌어요") : tr("이 순서대로 이어져요")).font(.subheadline).foregroundStyle(Theme.soft).padding(.horizontal, 16)
-            OrderRow(ids: picks.map(\.localIdentifier)) { [picks] i in
+            OrderRow(ids: picks.map(\.localIdentifier)) { [picks = picks] i in
                 AssetThumb(asset: picks[i], images: library.images)
             } move: { picks.shift(from: $0, to: $1) }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)

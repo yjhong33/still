@@ -351,12 +351,7 @@ final class PipelineTests: XCTestCase {
         try await shoot("5-play", wait: 14)
         try await shoot("5-play-small", CGSize(width: 375, height: 667), wait: 8)
         // 고른 순서를 끄는 줄: 두 장, 여섯 장, 열 장. 열 장은 옆으로 넘치고, 아래 줄은 고른 끝 장면까지 넘어가 있다
-        let rows = UIHostingController(rootView: VStack(alignment: .leading, spacing: 24) {
-            ForEach([2, 6, 10], id: \.self) { n in
-                OrderRow(ids: (0..<n).map(String.init)) { i in Color(hue: Double(i) / 10, saturation: 0.5, brightness: 0.6) } move: { _, _ in }
-                OrderRow(ids: (0..<n).map(String.init), height: 56, selected: n - 1) { i in Color(hue: Double(i) / 10, saturation: 0.5, brightness: 0.6) } move: { _, _ in } pick: { _ in }
-            }
-        }.padding(16).frame(width: 375).background(Theme.background).foregroundStyle(Theme.ink))
+        let rows = UIHostingController(rootView: OrderBoard())
         let board = UIWindow(windowScene: scene)
         board.rootViewController = rows
         board.makeKeyAndVisible()
@@ -369,4 +364,23 @@ final class PipelineTests: XCTestCase {
         model.screen = .edit; model.tool = .focus; try await shoot("9-en-edit", wait: 3)
         try await shoot("9-en-large", nil, .accessibility2, wait: 2)
     }
+}
+
+private struct OrderBoard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            pair(2)
+            pair(6)
+            pair(10)
+        }
+        .padding(16).frame(width: 375).background(Theme.background).foregroundStyle(Theme.ink)
+    }
+
+    @ViewBuilder private func pair(_ n: Int) -> some View {
+        let ids: [String] = (0..<n).map { String($0) }
+        OrderRow(ids: ids, thumb: paint, move: { _, _ in })
+        OrderRow(ids: ids, height: 56, selected: n - 1, thumb: paint, move: { _, _ in })
+    }
+
+    private func paint(_ i: Int) -> Color { Color(hue: Double(i) / 10, saturation: 0.5, brightness: 0.6) }
 }
