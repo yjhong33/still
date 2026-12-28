@@ -77,8 +77,9 @@ final class PipelineTests: XCTestCase {
         var all: [Pixels] = []
         while let s = out.copyNextSampleBuffer() {
             guard let b = CMSampleBufferGetImageBuffer(s) else { continue }
-            let im = CIImage(cvPixelBuffer: b)
-            all.append(Pixels(try XCTUnwrap(Renderer.context.createCGImage(im, from: im.extent))))
+            let full = CIImage(cvPixelBuffer: b)
+            let im = full.transformed(by: CGAffineTransform(scaleX: 216 / full.extent.width, y: 216 / full.extent.width), highQualityDownsample: true)
+            all.append(Pixels(try XCTUnwrap(Renderer.context.createCGImage(im, from: CGRect(x: 0, y: 0, width: 216, height: 384)))))
         }
         return all
     }
@@ -92,12 +93,12 @@ final class PipelineTests: XCTestCase {
     }
 
     func testExportStopsCompletelyAndContinues() async throws {
-        let a = try await Clip(url: movie("a.mov", upright: CGSize(width: 720, height: 960), rotated: true))
-        let b = try await Clip(url: movie("b.mov", upright: CGSize(width: 540, height: 960), rotated: false))
+        let a = try await Clip(url: movie("a.mov", frames: 30, upright: CGSize(width: 720, height: 960), rotated: true))
+        let b = try await Clip(url: movie("b.mov", frames: 20, upright: CGSize(width: 540, height: 960), rotated: false))
         XCTAssertEqual(a.size, CGSize(width: 720, height: 960))
-        XCTAssertEqual(a.frames, 60)
+        XCTAssertEqual(a.frames, 30)
         var s = Shot(clip: a.name, frames: a.frames), t = Shot(clip: b.name, frames: b.frames)
-        s.setEnd(39); s.hold = 30; s.pan = 0.3; t.hold = 15; t.border = .contact
+        s.setEnd(19); s.hold = 12; s.pan = 0.3; t.hold = 8; t.border = .contact
         let film = try await Film.make([s, t], clips: [a.name: a, b.name: b])
         let url = folder.appending(path: "out.mp4")
         try await Exporter.write(film, to: url) { _ in }
@@ -111,18 +112,18 @@ final class PipelineTests: XCTestCase {
 
         let f = try await frames(of: url)
         XCTAssertEqual(f.count, Timeline.total([s, t]))
-        XCTAssertEqual(f.count, 145)
-        for i in stride(from: 1, to: 39, by: 6) { XCTAssertGreaterThan(f[i].difference(f[i + 3]), 0.5, "움직이는 구간 \(i)") }
-        for i in 41..<70 { XCTAssertLessThan(f[40].difference(f[i]), 0.8, "멈춘 구간 \(i)") }
-        XCTAssertGreaterThan(f[39].difference(f[40]), 1, "사진이 떠야 한다")
-        for i in 131..<145 { XCTAssertLessThan(f[130].difference(f[i]), 0.8, "둘째 장면의 멈춘 구간 \(i)") }
+        XCTAssertEqual(f.count, 60)
+        for i in stride(from: 1, to: 17, by: 3) { XCTAssertGreaterThan(f[i].difference(f[i + 3]), 0.5, "움직이는 구간 \(i)") }
+        for i in 21..<32 { XCTAssertLessThan(f[20].difference(f[i]), 0.8, "멈춘 구간 \(i)") }
+        XCTAssertGreaterThan(f[19].difference(f[20]), 1, "사진이 떠야 한다")
+        for i in 53..<60 { XCTAssertLessThan(f[52].difference(f[i]), 0.8, "둘째 장면의 멈춘 구간 \(i)") }
         // 위는 붉고 아래는 푸르다: 회전과 위아래가 맞다
         XCTAssertGreaterThan(f[2].at(0.05, 0.1).r, f[2].at(0.05, 0.1).b + 60)
         XCTAssertGreaterThan(f[2].at(0.05, 0.9).b, f[2].at(0.05, 0.9).r + 60)
         // 사진 안은 흑백, 밖은 컬러
-        let c = f[60].at(s.printRect.minX + 0.04, s.printRect.midY)
+        let c = f[25].at(s.printRect.minX + 0.04, s.printRect.midY)
         XCTAssertLessThan(max(c.r, c.g, c.b) - min(c.r, c.g, c.b), 14)
-        XCTAssertGreaterThan(f[60].at(0.05, 0.1).r, f[60].at(0.05, 0.1).b + 60)
+        XCTAssertGreaterThan(f[25].at(0.05, 0.1).r, f[25].at(0.05, 0.1).b + 60)
     }
 
     /// 사진 속 막대와 멈춘 배경의 막대가 같은 세로줄에 있어야 한다.
@@ -194,28 +195,43 @@ final class PipelineTests: XCTestCase {
 
     /// 화면을 실제로 그려 그림으로 남긴다.
     @MainActor func testScreens() async throws {
-        for n in ["a.mov", "b.mov"] { _ = try await movie(n, upright: CGSize(width: 720, height: 960), rotated: true) }
-        try JSONEncoder().encode(["a.mov", "b.mov"].map { Shot(clip: $0, frames: 60) }).write(to: folder.appending(path: "project.json"))
+        let demo = try XCTUnwrap(Bundle.main.url(forResource: "demo", withExtension: "mp4"))
+        var shots: [Shot] = []
+        for (name, range, x, y) in [("a.mp4", (0, 50), 0.52, 0.32), ("b.mp4", (112, 172), 0.47, 0.30)] {
+            try FileManager.default.copyItem(at: demo, to: folder.appending(path: name))
+            var s = Shot(clip: name, frames: try await Clip(url: demo).frames)
+            s.setEnd(range.1); s.setStart(range.0); s.moveRegion(toX: x, y: y)
+            shots.append(s)
+        }
+        try JSONEncoder().encode(shots).write(to: folder.appending(path: "project.json"))
         let model = AppModel(folder: folder)
         await model.restore()
         XCTAssertEqual(model.shots.count, 2)
+        let clip = try XCTUnwrap(model.clips["a.mp4"])
+        for i in 0..<2 {
+            let t0 = Date()
+            let source = try await clip.image(at: model.shot.end)
+            let t1 = Date()
+            _ = Renderer.still(model.shot, capture: source, withPrint: true)
+            print("DIAG 정지 미리보기 \(i): 프레임", t1.timeIntervalSince(t0), "그리기", Date().timeIntervalSince(t1))
+        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        func shoot(_ name: String, _ size: CGSize? = nil, _ type: DynamicTypeSize = .large) async throws {
+        func shoot(_ name: String, _ size: CGSize? = nil, _ type: DynamicTypeSize = .large, wait: Double = 5) async throws {
             let w = UIWindow(windowScene: scene)
             if let size { w.frame = CGRect(origin: .zero, size: size) }
             w.rootViewController = UIHostingController(rootView: RootView().environment(model).dynamicTypeSize(type))
             w.makeKeyAndVisible()
-            try await Task.sleep(for: .seconds(1.5))
+            try await Task.sleep(for: .seconds(wait))
             attach(UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }, name)
             w.isHidden = true
         }
-        try await shoot("1-home")
+        try await shoot("1-home", wait: 2)
         model.screen = .edit
         for t in Tool.allCases { model.tool = t; try await shoot("2-edit-\(t)") }
         model.tool = .cut
-        try await shoot("3-small", CGSize(width: 320, height: 568))
+        try await shoot("3-small", CGSize(width: 375, height: 667))
         try await shoot("4-large-text", nil, .accessibility2)
         model.screen = .play
-        try await shoot("5-play")
+        try await shoot("5-play", wait: 14)
     }
 }

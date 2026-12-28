@@ -53,7 +53,13 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         kCVPixelBufferMetalCompatibilityKey as String: true,
     ]
     private let queue = DispatchQueue(label: "still.compositor", qos: .userInitiated)
-    private let space = CGColorSpace(name: CGColorSpace.itur_709)!
+    /// 영상 쪽이 709로 읽을 때와 같은 색 공간. CGColorSpace.itur_709는 감마가 달라 저장본이 밝아진다.
+    private let space: CGColorSpace = {
+        let tags = [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+                    kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+                    kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary
+        return CVImageBufferCreateColorSpaceFromAttachments(tags)?.takeRetainedValue() ?? CGColorSpace(name: CGColorSpace.itur_709)!
+    }()
 
     enum Problem: Error { case noFrame }
 
