@@ -1,0 +1,29 @@
+// 6.9형 App Store 스크린샷(1320×2868). 실제 앱 화면 위에 한 문장을 얹는다.
+// 사용법: node docs/store/compose.js <화면 폴더> <Pretendard woff2> <나갈 폴더>
+const { chromium } = require('playwright'), fs = require('fs'), path = require('path')
+const [, , src, font, out] = process.argv
+const pages = [
+  ['play', '#f3ddb3', '움직이다가,<br>딱 멈춘 한 장', 'It moves,<br>then it stops'],
+  ['cut', '#8cbfa5', '멈출 순간을<br>골라요', 'Pick the moment<br>to stop'],
+  ['focus', '#f0b3a0', '사진이 될 곳을<br>손가락으로', 'Frame the photo<br>with your fingers'],
+  ['tone', '#f0c648', '흑백 톤과<br>테두리를 골라요', 'Choose a tone<br>and a border'],
+  ['projects', '#b9a8d6', '하던 편집은<br>그대로 있어요', 'Pick up where<br>you left off'],
+]
+const data = (f, type) => `data:${type};base64,` + fs.readFileSync(f).toString('base64')
+;(async () => {
+  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1320, height: 2868 }, deviceScaleFactor: 1 })
+  for (const [k, lang] of ['ko', 'en'].entries()) {
+    fs.mkdirSync(path.join(out, lang), { recursive: true })
+    for (const [i, page] of pages.entries()) {
+      await p.setContent(`<html lang=${lang}><style>
+        @font-face{font-family:P;src:url(${data(font, 'font/woff2')});font-weight:100 900}
+        body{margin:0;width:1320px;height:2868px;background:${page[1]};overflow:hidden;font-family:P;color:#26201d}
+        h1{position:absolute;left:112px;top:150px;margin:0;font-size:132px;line-height:1.18;font-weight:700;letter-spacing:-.03em;word-break:keep-all}
+        img{position:absolute;left:150px;top:586px;width:1020px;border-radius:96px;outline:10px solid #26201d}
+      </style><h1>${page[2 + k]}</h1><img src="${data(path.join(src, `store-${lang}-${page[0]}.jpg`), 'image/jpeg')}">`)
+      await p.evaluate(() => Promise.all([document.fonts.ready, document.querySelector('img').decode()]))
+      await p.screenshot({ path: path.join(out, lang, `${i + 1}-${page[0]}.png`) })
+    }
+  }
+  await b.close()
+})()
