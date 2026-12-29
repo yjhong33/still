@@ -20,7 +20,7 @@ App Store Connect에 옮겨 적을 내용입니다. 심사 결과는 Apple이 �
 - [ ] README의 ‘실기에서 확인할 것’을 iPhone에서 확인한다
 - [ ] Bundle Identifier를 정한다. 등록한 뒤에는 바꿀 수 없다
 - [ ] 앱 이름을 쓸 수 있는지 App Store Connect에서 확인한다. `Still`만으로는 이미 쓰이고 있을 수 있다
-- [ ] 스크린샷(6.9형)을 올린다. `docs/store/screens/ko`, `en`에 다섯 장씩 있다. 실제 앱 화면이며 사람 사진 대신 직접 그린 카툰을 넣었다. 화면이 바뀌면 GitHub Actions의 `Store screens`를 돌린 뒤 `docs/store/compose.js`로 다시 만든다
+- [ ] 스크린샷(1206×2622)을 ‘iPhone with Dynamic Island (medium display)’ 칸에 올린다. `docs/store/screens/ko`, `en`에 다섯 장씩 있다. 실제 앱 화면이며 사람 사진 대신 직접 그린 카툰을 넣었다. 화면이 바뀌면 GitHub Actions의 `Store screens`를 돌린 뒤 `docs/store/compose.js`로 다시 만든다
 - [ ] Xcode의 Still › General › Identity에서 Version을 `1.0.0`으로 바꾼다. 지금은 `0.1.0`이고 설정 화면에도 이 값이 보인다
 - [ ] 새 빌드를 올릴 때마다 Build 번호를 1씩 올린다
 
